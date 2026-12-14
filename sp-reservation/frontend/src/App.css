@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;       /* Lock to exact viewport height instead of min-height */
+  overflow: hidden;    /* Prevent the browser window itself from scrolling */
+}
+
+.app__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;       /* Allow flex children to shrink below content height */
+}
+
+.app__main {
+  flex: 1;
+  min-width: 0;
+  padding: 28px clamp(16px, 3vw, 48px);
+  background: #f3fdf4;
+  overflow-y: auto;          /* Scroll inside the green main area */
+  scrollbar-gutter: stable;  /* Reserve scrollbar space so pages never jump */
+}
+
+.app__content {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
