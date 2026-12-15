@@ -5,6 +5,7 @@ import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
 import ResourceDetailsView from "./view-details/ResourceDetailsView";
 import ClassScheduleCard from "./view-details/class-schedule-card/ClassScheduleCard";
+import api, { getErrorMessage } from "../../api/client";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -43,17 +44,14 @@ async function uploadImageFile(file) {
   const form = new FormData();
   form.append("file", file);
 
-  const res = await fetch(`${API_URL}/images`, {
-    method: "POST",
-    credentials: "include",
-    body: form,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.detail || "Failed to upload image.");
+  try {
+    const { data } = await api.post("/images", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data.imageUrl;
+  } catch (err) {
+    throw new Error(getErrorMessage(err, "Failed to upload image."));
   }
-  return data.imageUrl;
 }
 
 export default function Rooms({
@@ -76,14 +74,10 @@ export default function Rooms({
     let ignore = false;
     (async () => {
       try {
-        const res = await fetch(`${API_URL}/rooms`, {
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error("Failed to load rooms.");
-        const data = await res.json();
-        if (!ignore) setRooms(data);
+        const { data } = await api.get("/rooms");
+        if (!ignore) setRooms(Array.isArray(data) ? data : []);
       } catch (err) {
-        if (!ignore) setError(err.message || "Could not load rooms.");
+        if (!ignore) setError(getErrorMessage(err, "Could not load rooms."));
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -110,28 +104,18 @@ export default function Rooms({
         ? await uploadImageFile(formData.imageFile)
         : null;
 
-      const res = await fetch(`${API_URL}/rooms`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          roomName: formData.roomName,
-          location: formData.location,
-          capacity: Number(formData.capacity),
-          status: formData.status || "available",
-          imageUrl: uploadedImageUrl,
-        }),
+      const { data: savedRoom } = await api.post("/rooms", {
+        roomName: formData.roomName,
+        location: formData.location,
+        capacity: Number(formData.capacity),
+        status: formData.status || "available",
+        imageUrl: uploadedImageUrl,
       });
-
-      const savedRoom = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(savedRoom?.detail || "Failed to create room.");
-      }
 
       setRooms((prev) => [...prev, savedRoom]);
       onAddRoom?.(savedRoom, formData.imageFile);
     } catch (err) {
-      setError(err.message || "Failed to save room.");
+      setError(getErrorMessage(err, "Failed to save room."));
     }
   };
 
@@ -139,23 +123,16 @@ export default function Rooms({
     if (!selectedRoom) return;
     setError("");
     try {
-      const res = await fetch(`${API_URL}/rooms/${selectedRoom.roomId}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-
-      const updated = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(updated?.detail || "Failed to update room.");
-      }
+      const { data: updated } = await api.patch(
+        `/rooms/${selectedRoom.roomId}`,
+        patch
+      );
 
       setRooms((prev) =>
         prev.map((r) => (r.roomId === updated.roomId ? updated : r))
       );
     } catch (err) {
-      setError(err.message || "Could not update room.");
+      setError(getErrorMessage(err, "Could not update room."));
       throw err;
     }
   };
@@ -168,23 +145,9 @@ export default function Rooms({
     setError("");
     setRemovingImage(true);
     try {
-      const res = await fetch(`${API_URL}/rooms/${selectedRoom.roomId}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl: null }),
-      });
-
-      const updated = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(updated?.detail || "Failed to remove room image.");
-      }
-
-      setRooms((prev) =>
-        prev.map((r) => (r.roomId === updated.roomId ? updated : r))
-      );
-    } catch (err) {
-      setError(err.message || "Could not remove image.");
+      await handleUpdateRoom({ imageUrl: null });
+    } catch {
+      // Error state is already handled in handleUpdateRoom
     } finally {
       setRemovingImage(false);
     }
@@ -196,24 +159,9 @@ export default function Rooms({
     setUploadingImage(true);
     try {
       const uploadedImageUrl = await uploadImageFile(file);
-
-      const res = await fetch(`${API_URL}/rooms/${selectedRoom.roomId}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl: uploadedImageUrl }),
-      });
-
-      const updated = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(updated?.detail || "Failed to save room image.");
-      }
-
-      setRooms((prev) =>
-        prev.map((r) => (r.roomId === updated.roomId ? updated : r))
-      );
+      await handleUpdateRoom({ imageUrl: uploadedImageUrl });
     } catch (err) {
-      setError(err.message || "Could not upload image.");
+      setError(getErrorMessage(err, "Could not upload image."));
     } finally {
       setUploadingImage(false);
     }
@@ -223,19 +171,12 @@ export default function Rooms({
     if (!selectedRoom) return;
     setError("");
     try {
-      const res = await fetch(`${API_URL}/rooms/${selectedRoom.roomId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.detail || "Failed to delete room.");
-      }
+      await api.delete(`/rooms/${selectedRoom.roomId}`);
 
       setRooms((prev) => prev.filter((r) => r.roomId !== selectedRoom.roomId));
       setSelectedRoomId(null);
     } catch (err) {
-      setError(err.message || "Could not delete room.");
+      setError(getErrorMessage(err, "Could not delete room."));
     }
   };
 

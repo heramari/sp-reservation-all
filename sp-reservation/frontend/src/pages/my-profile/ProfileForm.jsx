@@ -1,3 +1,4 @@
+// ProfileForm.jsx
 import { CLASSIFICATIONS } from "./Data";
 import { FOCUS_RING, INPUT, SELECT, SELECT_ARROW } from "./Styles";
 
@@ -12,13 +13,25 @@ function Field({ id, label, children }) {
   );
 }
 
-export default function ProfileForm({ form, activeTab, onChange, onSubmit }) {
+export default function ProfileForm({
+  form,
+  activeTab,
+  onChange,
+  onSubmit,
+  saving = false,
+  readOnly = false,
+}) {
+  const lockedClass = readOnly
+    ? `${INPUT} cursor-default bg-[#f9fafb] text-[#374151]`
+    : INPUT;
+
   const bind = (name) => ({
     id: name,
     name,
     value: form[name] ?? "",
     onChange,
-    className: INPUT,
+    disabled: saving || readOnly,
+    className: lockedClass,
   });
 
   return (
@@ -31,23 +44,37 @@ export default function ProfileForm({ form, activeTab, onChange, onSubmit }) {
           aria-labelledby="tab-personal"
         >
           <Field id="firstName" label="First Name">
-            <input type="text" {...bind("firstName")} />
+            <input type="text" required={!readOnly} {...bind("firstName")} />
           </Field>
           <Field id="middleInitial" label="Middle Initial">
-            <input type="text" maxLength={1} {...bind("middleInitial")} />
+            <input type="text" maxLength={5} {...bind("middleInitial")} />
           </Field>
           <Field id="lastName" label="Last Name">
-            <input type="text" {...bind("lastName")} />
+            <input type="text" required={!readOnly} {...bind("lastName")} />
           </Field>
           <Field id="email" label="Email">
-            <input type="email" {...bind("email")} />
+            <input
+              type="email"
+              id="email"
+              name="email"
+              value={form.email ?? ""}
+              readOnly
+              className={`${INPUT} cursor-not-allowed bg-[#f3f4f6] text-[#6b7280]`}
+            />
           </Field>
           <Field id="userClassification" label="User Classification">
             <select
               {...bind("userClassification")}
-              className={SELECT}
+              className={
+                readOnly
+                  ? `${SELECT} cursor-default bg-[#f9fafb] text-[#374151] opacity-100`
+                  : SELECT
+              }
               style={SELECT_ARROW}
             >
+              <option value="" disabled>
+                Select classification...
+              </option>
               {CLASSIFICATIONS.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -83,21 +110,24 @@ export default function ProfileForm({ form, activeTab, onChange, onSubmit }) {
         </div>
       )}
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <p className="max-w-115 text-[11px] leading-normal text-[#6b7280]">
-          Your personal information stays confidential, and only admins can see
-          your profile.
-        </p>
-        <button
-          type="submit"
-          className={
-            "cursor-pointer rounded-[10px] border-0 bg-[#00b95c] px-5 py-2.5 text-[13px] font-semibold text-white transition-[background-color] duration-150 ease-[ease] hover:bg-[#00a651] motion-reduce:transition-none " +
-            FOCUS_RING
-          }
-        >
-          Save changes
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <p className="max-w-115 text-[11px] leading-normal text-[#6b7280]">
+            Your personal information stays confidential, and only admins can see
+            your profile.
+          </p>
+          <button
+            type="submit"
+            disabled={saving}
+            className={
+              "cursor-pointer rounded-[10px] border-0 bg-[#00b95c] px-5 py-2.5 text-[13px] font-semibold text-white transition-[background-color] duration-150 ease-[ease] hover:bg-[#00a651] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none " +
+              FOCUS_RING
+            }
+          >
+            {saving ? "Saving..." : "Save changes"}
+          </button>
+        </div>
+      )}
     </form>
   );
 }

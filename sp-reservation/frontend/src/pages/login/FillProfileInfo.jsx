@@ -1,5 +1,6 @@
 // FillProfileInfo.jsx
 import { useId, useState } from "react";
+import api, { getErrorMessage } from "../../api/client";
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 " +
@@ -17,10 +18,8 @@ const CLASSIFICATIONS = [
   "Graduate Student",
   "Faculty",
   "Staff/Researcher",
-  "External / Guest",
+  "External User",
 ];
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
   const id = useId();
@@ -48,33 +47,21 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
     setError("");
 
     try {
-      const res = await fetch(`${API_URL}/auth/complete-profile`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: firstName.trim(),
-          middleInitial: middleInitial.trim(),
-          lastName: lastName.trim(),
-          userClassification,
-          studentId: studentNumber.trim() || null,
-          degreeProgram: degreeProgram.trim() || null,
-          major: major.trim() || null,
-          institution: institution.trim() || null,
-          adviserName: adviserName.trim() || null,
-        }),
+      const { data } = await api.post("/auth/complete-profile", {
+        firstName: firstName.trim(),
+        middleInitial: middleInitial.trim(),
+        lastName: lastName.trim(),
+        userClassification,
+        studentId: studentNumber.trim() || null,
+        degreeProgram: degreeProgram.trim() || null,
+        major: major.trim() || null,
+        institution: institution.trim() || null,
+        adviserName: adviserName.trim() || null,
       });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(
-          data?.detail?.message || data?.detail || "Failed to save profile."
-        );
-      }
 
       onCompleted?.(data);
     } catch (err) {
-      setError(err.message || "Something went wrong. Please try again.");
+      setError(getErrorMessage(err, "Failed to save profile."));
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +69,6 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-linear-to-b from-[#D7EFFB] via-[#E9F7EF] to-white px-5 py-10 text-[#0A5C32]">
-      {/* Soft top glow matching Login.jsx */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-36 left-1/2 h-105 w-210 -translate-x-1/2 rounded-full bg-linear-to-r from-[#008ED6]/15 via-[#68C143]/12 to-[#00A651]/15 blur-3xl"
@@ -103,16 +89,18 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
           aria-labelledby={`${id}-profile-heading`}
           className="rounded-3xl border border-white/95 bg-linear-to-b from-[#E5F4FC] via-[#F4FBF7] to-white p-7 text-[#0A5C32] shadow-[0_20px_50px_rgba(0,142,214,0.10)] backdrop-blur-sm sm:p-9"
         >
-          <h2
-            id={`${id}-profile-heading`}
-            className="mt-0 mb-1 text-lg font-bold text-[#0A5C32]"
-          >
-            Personal &amp; Academic Information
-          </h2>
-          <p className="mt-0 mb-6 text-xs text-[#2F6F4E]">
-            This information will appear on your My Profile page and will be
-            reviewed by the lab administrator.
-          </p>
+          <div className="mb-6 border-b border-[#C7E3D4]/70 pb-5">
+            <h2
+              id={`${id}-profile-heading`}
+              className="mt-0 mb-1 text-lg font-bold text-[#0A5C32]"
+            >
+              Personal &amp; Academic Information
+            </h2>
+            <p className="m-0 text-xs text-[#2F6F4E]">
+              This information will appear on your My Profile page and will be
+              reviewed by the lab administrator.
+            </p>
+          </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {/* Name Row */}
@@ -307,7 +295,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                   type="text"
                   value={adviserName}
                   onChange={(e) => setAdviserName(e.target.value)}
-                  placeholder="e.g., John Edward Felipe"
+                  placeholder="e.g., Juan Dela Cruz"
                   className={INPUT}
                 />
               </div>
@@ -322,7 +310,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
               </p>
             )}
 
-            <div className="mt-2 flex items-center justify-between gap-3">
+            <div className="mt-2 flex items-center justify-end gap-3 border-t border-[#C7E3D4]/70 pt-5">
               {onLogout && (
                 <button
                   type="button"
@@ -344,7 +332,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                 type="submit"
                 disabled={submitting}
                 className={
-                  "ml-auto h-11 flex-1 cursor-pointer rounded-xl border-0 " +
+                  "h-11 cursor-pointer rounded-xl border-0 " +
                   "bg-[#00A651] px-6 text-sm font-bold text-white " +
                   "shadow-[0_6px_18px_rgba(0,166,81,0.24)] " +
                   "transition-colors hover:bg-[#008F46] " +

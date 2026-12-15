@@ -4,6 +4,7 @@ import EquipmentHeader from "../page-headers/EquipmentHeader";
 import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
 import ResourceDetailsView from "./view-details/ResourceDetailsView";
+import api, { getErrorMessage } from "../../api/client";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -49,17 +50,14 @@ async function uploadImageFile(file) {
   const form = new FormData();
   form.append("file", file);
 
-  const res = await fetch(`${API_URL}/images`, {
-    method: "POST",
-    credentials: "include",
-    body: form,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.detail || "Failed to upload image.");
+  try {
+    const { data } = await api.post("/images", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data.imageUrl;
+  } catch (err) {
+    throw new Error(getErrorMessage(err, "Failed to upload image."));
   }
-  return data.imageUrl;
 }
 
 export default function Equipment({
@@ -81,14 +79,10 @@ export default function Equipment({
     let ignore = false;
     (async () => {
       try {
-        const res = await fetch(`${API_URL}/equipment`, {
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error("Failed to load equipment.");
-        const data = await res.json();
-        if (!ignore) setEquipmentList(data);
+        const { data } = await api.get("/equipment");
+        if (!ignore) setEquipmentList(Array.isArray(data) ? data : []);
       } catch (err) {
-        if (!ignore) setError(err.message || "Could not load equipment.");
+        if (!ignore) setError(getErrorMessage(err, "Could not load equipment."));
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -121,29 +115,19 @@ export default function Equipment({
         ? await uploadImageFile(formData.imageFile)
         : null;
 
-      const res = await fetch(`${API_URL}/equipment`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          equipmentName: formData.equipmentName,
-          description: formData.description || "",
-          location: formData.location,
-          totalQuantity: Number(formData.totalQuantity),
-          status: formData.status || "available",
-          imageUrl: uploadedImageUrl,
-        }),
+      const { data: savedItem } = await api.post("/equipment", {
+        equipmentName: formData.equipmentName,
+        description: formData.description || "",
+        location: formData.location,
+        totalQuantity: Number(formData.totalQuantity),
+        status: formData.status || "available",
+        imageUrl: uploadedImageUrl,
       });
-
-      const savedItem = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(savedItem?.detail || "Failed to create equipment.");
-      }
 
       setEquipmentList((prev) => [...prev, savedItem]);
       onAddEquipment?.(savedItem, formData.imageFile);
     } catch (err) {
-      setError(err.message || "Failed to save equipment.");
+      setError(getErrorMessage(err, "Failed to save equipment."));
     }
   };
 
@@ -151,20 +135,10 @@ export default function Equipment({
     if (!selectedEquipment) return;
     setError("");
     try {
-      const res = await fetch(
-        `${API_URL}/equipment/${selectedEquipment.equipmentId}`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patch),
-        }
+      const { data: updated } = await api.patch(
+        `/equipment/${selectedEquipment.equipmentId}`,
+        patch
       );
-
-      const updated = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(updated?.detail || "Failed to update equipment.");
-      }
 
       setEquipmentList((prev) =>
         prev.map((eq) =>
@@ -172,7 +146,7 @@ export default function Equipment({
         )
       );
     } catch (err) {
-      setError(err.message || "Could not update equipment.");
+      setError(getErrorMessage(err, "Could not update equipment."));
       throw err;
     }
   };
@@ -201,7 +175,7 @@ export default function Equipment({
       const uploadedImageUrl = await uploadImageFile(file);
       await handleUpdateEquipment({ imageUrl: uploadedImageUrl });
     } catch (err) {
-      setError(err.message || "Could not upload image.");
+      setError(getErrorMessage(err, "Could not upload image."));
     } finally {
       setUploadingImage(false);
     }
@@ -211,24 +185,14 @@ export default function Equipment({
     if (!selectedEquipment) return;
     setError("");
     try {
-      const res = await fetch(
-        `${API_URL}/equipment/${selectedEquipment.equipmentId}`,
-        {
-          method: "DELETE",
-          credentials: "include",
-        }
-      );
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.detail || "Failed to delete equipment.");
-      }
+      await api.delete(`/equipment/${selectedEquipment.equipmentId}`);
 
       setEquipmentList((prev) =>
         prev.filter((eq) => eq.equipmentId !== selectedEquipment.equipmentId)
       );
       setSelectedId(null);
     } catch (err) {
-      setError(err.message || "Could not delete equipment.");
+      setError(getErrorMessage(err, "Could not delete equipment."));
     }
   };
 

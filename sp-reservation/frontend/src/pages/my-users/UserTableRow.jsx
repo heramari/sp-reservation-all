@@ -1,3 +1,4 @@
+// UserTableRow.jsx
 import { useState } from "react";
 import { FOCUS_RING, SELECT_ARROW, TD } from "./Styles";
 
@@ -43,8 +44,8 @@ export default function UserTableRow({
           ))}
         </select>
       </td>
-      <td className={TD}>
-        <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+      <td className={TD + " w-64"}>
+        <div className="flex min-w-60 items-center justify-end gap-2 whitespace-nowrap">
           {confirming ? (
             <>
               <span className="text-[11px] font-medium text-[#6b7280]">
@@ -54,21 +55,21 @@ export default function UserTableRow({
                 type="button"
                 className={
                   OUTLINED_BTN +
-                  " border-[#b42323] !bg-[#b42323] text-white hover:!bg-[#991b1b]"
-                }
-                onClick={() => onDelete(user)}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className={
-                  OUTLINED_BTN +
                   " border-[#e5e7eb] text-[#374151] hover:bg-[#f9fafb]"
                 }
                 onClick={() => setConfirming(false)}
               >
                 Cancel
+              </button>
+              <button
+                type="button"
+                className={
+                  OUTLINED_BTN +
+                  " border-[#b42323] !bg-[#b42323] text-white hover:!bg-[#991b1b]"
+                }
+                onClick={() => onDelete(user)}
+              >
+                Confirm
               </button>
             </>
           ) : (

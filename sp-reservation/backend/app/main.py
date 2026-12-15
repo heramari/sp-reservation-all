@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import create_indexes
-from .routes import routes_equipment, routes_images, routes_rooms
+from .routes import routes_equipment, routes_images, routes_rooms, routes_users
 from .routes_auth import router as auth_router
 
 
@@ -31,6 +31,7 @@ app.include_router(auth_router)
 app.include_router(routes_images.router)
 app.include_router(routes_rooms.router)
 app.include_router(routes_equipment.router)
+app.include_router(routes_users.router)
 
 
 @app.get("/health")

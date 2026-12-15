@@ -1,19 +1,41 @@
-import { useMemo, useState } from "react";
-import { PLACEHOLDER_REQUESTS } from "./Data";
+// Approvals.jsx
+import { useEffect, useMemo, useState } from "react";
 import { getFullName } from "./Utils";
 import ApprovalsFilterBar from "./ApprovalsFilterBar";
 import PendingCard from "./PendingCard";
 import ReviewedRow from "./ReviewedRow";
+import MyProfile from "../my-profile/MyProfile";
+import api, { getErrorMessage } from "../../api/client";
 
-export default function Approvals({
-  requests: initialRequests = PLACEHOLDER_REQUESTS,
-  onApprove = (user) => console.log("Approve:", user.userId),
-  onDisapprove = (user) => console.log("Disapprove:", user.userId),
-  onViewProfile = (user) => console.log("View profile:", user.userId),
-}) {
-  const [requests, setRequests] = useState(initialRequests);
+export default function Approvals({ onApprove, onDisapprove, onViewProfile }) {
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("pending");
+  const [viewingUser, setViewingUser] = useState(null);
+
+  useEffect(() => {
+    let ignore = false;
+    (async () => {
+      try {
+        const { data } = await api.get("/users");
+        if (!ignore) {
+          const list = Array.isArray(data) ? data : [];
+          setRequests(list.filter((u) => u.approvalStatus !== "incomplete"));
+        }
+      } catch (err) {
+        if (!ignore) {
+          setError(getErrorMessage(err, "Failed to load registrations."));
+        }
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    })();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const pendingCount = requests.filter(
     (r) => r.approvalStatus === "pending"
@@ -32,6 +54,7 @@ export default function Approvals({
           r.degreeProgram,
           r.institution,
         ]
+          .filter(Boolean)
           .join(" ")
           .toLowerCase()
           .includes(q);
@@ -43,29 +66,68 @@ export default function Approvals({
       );
   }, [requests, query, tab]);
 
-  const setStatus = (userId, approvalStatus) =>
-    setRequests((prev) =>
-      prev.map((r) => (r.userId === userId ? { ...r, approvalStatus } : r))
+  const updateApprovalStatus = async (request, approvalStatus) => {
+    setError("");
+    try {
+      const { data: updated } = await api.patch(
+        `/users/${request.userId}/approval`,
+        { approvalStatus }
+      );
+
+      setRequests((prev) =>
+        prev.map((r) => (r.userId === updated.userId ? updated : r))
+      );
+
+      if (approvalStatus === "approved") {
+        onApprove?.(updated);
+      } else if (approvalStatus === "disapproved") {
+        onDisapprove?.(updated);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to update approval status."));
+    }
+  };
+
+  const handleApprove = (request) => updateApprovalStatus(request, "approved");
+
+  const handleDisapprove = (request) =>
+    updateApprovalStatus(request, "disapproved");
+
+  const handleViewProfile = (request) => {
+    setViewingUser(request);
+    onViewProfile?.(request);
+  };
+
+  if (viewingUser) {
+    return (
+      <MyProfile
+        user={viewingUser}
+        readOnly
+        backLabel="Back to Approvals"
+        onBack={() => setViewingUser(null)}
+      />
     );
+  }
 
-  const handleApprove = (request) => {
-    setStatus(request.userId, "approved");
-    onApprove(request);
-  };
-
-  const handleDisapprove = (request) => {
-    setStatus(request.userId, "disapproved");
-    onDisapprove(request);
-  };
-
-  const emptyMessage = query
-    ? "No registrations match your search."
-    : tab === "pending"
-      ? "You're all caught up. No registrations need review."
-      : `No ${tab} registrations.`;
+  const emptyMessage = loading
+    ? "Loading registrations..."
+    : query
+      ? "No registrations match your search."
+      : tab === "pending"
+        ? "You're all caught up. No registrations need review."
+        : `No ${tab} registrations.`;
 
   return (
     <div>
+      {error && (
+        <p
+          role="alert"
+          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700"
+        >
+          {error}
+        </p>
+      )}
+
       <section className="rounded-xl border border-[#e5e7eb] bg-white px-6 pt-5.5 pb-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <ApprovalsFilterBar
           query={query}
@@ -86,7 +148,7 @@ export default function Approvals({
                 <PendingCard
                   key={request.userId}
                   request={request}
-                  onView={onViewProfile}
+                  onView={handleViewProfile}
                   onApprove={handleApprove}
                   onDisapprove={handleDisapprove}
                 />
@@ -98,7 +160,7 @@ export default function Approvals({
                 <ReviewedRow
                   key={request.userId}
                   request={request}
-                  onView={onViewProfile}
+                  onView={handleViewProfile}
                 />
               ))}
             </ul>

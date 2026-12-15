@@ -1,6 +1,6 @@
 import { IdIcon, MailIcon } from "./Icons";
-import { AVATAR, FOCUS_RING } from "./styles";
-import { getFullName } from "./utils";
+import { AVATAR, FOCUS_RING } from "./Styles";
+import { getFullName } from "./Utils";
 
 const TABS = [
   { id: "personal", label: "Personal Info" },

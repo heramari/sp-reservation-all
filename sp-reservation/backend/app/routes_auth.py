@@ -1,8 +1,6 @@
-#routes_auth.py
-
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .config import settings
 from .db import users
@@ -27,6 +25,20 @@ class CompleteProfileIn(BaseModel):
     major: str | None = None
     institution: str | None = None
     adviserName: str | None = None
+
+
+class ProfileUpdateIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    firstName: str | None = Field(default=None, min_length=1, max_length=100)
+    middleInitial: str | None = Field(default=None, max_length=5)
+    lastName: str | None = Field(default=None, min_length=1, max_length=100)
+    userClassification: str | None = Field(default=None, min_length=1, max_length=100)
+    studentId: str | None = Field(default=None, max_length=50)
+    degreeProgram: str | None = Field(default=None, max_length=120)
+    major: str | None = Field(default=None, max_length=120)
+    institution: str | None = Field(default=None, max_length=120)
+    adviserName: str | None = Field(default=None, max_length=120)
 
 
 def public_user(user: dict) -> dict:
@@ -129,6 +141,26 @@ async def complete_profile(
     }
     await users.update_one({"_id": user["_id"]}, {"$set": updates})
     user.update(updates)
+    return public_user(user)
+
+
+@router.patch("/profile")
+async def update_profile(
+    body: ProfileUpdateIn,
+    user: dict = Depends(get_signed_in_user),
+):
+    """Updates personal/academic info from MyProfile in MongoDB."""
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="Nothing to update.")
+
+    for nullable_field in ("studentId", "degreeProgram", "major", "institution", "adviserName"):
+        if nullable_field in changes and changes[nullable_field] == "":
+            changes[nullable_field] = None
+
+    changes["updatedAt"] = datetime.now(timezone.utc)
+    await users.update_one({"_id": user["_id"]}, {"$set": changes})
+    user.update(changes)
     return public_user(user)
 
 
