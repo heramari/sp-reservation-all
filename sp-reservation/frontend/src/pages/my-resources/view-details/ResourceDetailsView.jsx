@@ -11,11 +11,17 @@ export default function ResourceDetailsView({
   // Overview props
   name,
   description,
+  hasDescription = false,
   imageUrl,
   status,
-  stats,
+  stats = [],
   emptyImageLabel,
+  onSaveDetails,
   onStatusChange,
+  onRemoveImage,
+  removingImage = false,
+  onUploadImage,
+  uploadingImage = false,
   // Availability props
   availabilityTitle,
   resourceNoun,
@@ -45,10 +51,16 @@ export default function ResourceDetailsView({
       <ResourceOverviewCard
         name={name}
         description={description}
+        hasDescription={hasDescription}
         imageUrl={imageUrl}
         status={status}
         stats={stats}
         emptyImageLabel={emptyImageLabel}
+        onSaveDetails={isAdmin ? onSaveDetails : undefined}
+        onRemoveImage={isAdmin ? onRemoveImage : undefined}
+        removingImage={removingImage}
+        onUploadImage={isAdmin ? onUploadImage : undefined}
+        uploadingImage={uploadingImage}
       />
 
       <ResourceAvailabilityCard

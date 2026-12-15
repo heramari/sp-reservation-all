@@ -1,5 +1,4 @@
-#main.py
-
+# main.py
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import create_indexes
+from .routes import routes_equipment, routes_images, routes_rooms
 from .routes_auth import router as auth_router
 
 
@@ -28,6 +28,9 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(routes_images.router)
+app.include_router(routes_rooms.router)
+app.include_router(routes_equipment.router)
 
 
 @app.get("/health")

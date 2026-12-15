@@ -1,4 +1,4 @@
-#db.py
+# db.py
 
 from pymongo import AsyncMongoClient
 
@@ -9,6 +9,9 @@ client = AsyncMongoClient(settings.mongodb_uri)
 db = client[settings.mongodb_db]
 
 users = db["users"]
+rooms = db["rooms"]
+equipment = db["equipment"]
+reservations = db["reservations"]
 
 
 async def create_indexes() -> None:
