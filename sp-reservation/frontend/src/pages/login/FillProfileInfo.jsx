@@ -16,8 +16,7 @@ const CLASSIFICATIONS = [
   "Undergraduate Student",
   "Graduate Student",
   "Faculty",
-  "Researcher",
-  "Staff",
+  "Staff/Researcher",
   "External / Guest",
 ];
 
@@ -230,7 +229,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                   type="text"
                   value={studentNumber}
                   onChange={(e) => setStudentNumber(e.target.value)}
-                  placeholder="e.g., 2022-12345"
+                  placeholder="e.g., 202X-XXXXX"
                   className={INPUT}
                 />
               </div>
@@ -290,7 +289,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                   type="text"
                   value={institution}
                   onChange={(e) => setInstitution(e.target.value)}
-                  placeholder="e.g., UP Los Baños"
+                  placeholder="e.g., Institute of Crop Science"
                   className={INPUT}
                 />
               </div>
@@ -308,7 +307,7 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                   type="text"
                   value={adviserName}
                   onChange={(e) => setAdviserName(e.target.value)}
-                  placeholder="e.g., Dr. Maria Santos"
+                  placeholder="e.g., John Edward Felipe"
                   className={INPUT}
                 />
               </div>
@@ -328,14 +327,16 @@ export default function FillProfileInfo({ user = {}, onCompleted, onLogout }) {
                 <button
                   type="button"
                   onClick={onLogout}
+                  disabled={submitting}
                   className={
-                    "h-11 cursor-pointer rounded-xl border border-[#C7E3D4] " +
+                    "inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-[#C7E3D4] " +
                     "bg-white px-4 text-sm font-semibold text-[#2F6F4E] " +
-                    "hover:bg-[#F2FBF6] " +
+                    "hover:bg-[#F2FBF6] disabled:cursor-not-allowed disabled:opacity-60 " +
                     FOCUS_RING
                   }
                 >
-                  Sign Out
+                  <span aria-hidden="true">←</span>
+                  Back
                 </button>
               )}
 

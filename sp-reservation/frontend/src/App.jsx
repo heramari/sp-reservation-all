@@ -185,7 +185,25 @@ function AppRoutes() {
         }
       />
 
-      {/* 2. Onboarding form (signed in, but profile incomplete) */}
+      {/* 2. TEMPORARY DIRECT PREVIEW: Comment this block out and uncomment the guarded block below when done */}
+      {/* <Route
+        path="/complete-profile"
+        element={
+          <FillProfileInfo
+            user={
+              user || {
+                firstName: "Haira",
+                lastName: "Espinocilla",
+                email: "preview@up.edu.ph",
+              }
+            }
+            onCompleted={handleAuthenticated}
+            onLogout={handleSignOut}
+          />
+        }
+      /> */}
+
+      {/* REAL GUARDED ROUTE (Uncomment when done previewing): */}
       <Route
         path="/complete-profile"
         element={
@@ -200,6 +218,7 @@ function AppRoutes() {
           )
         }
       />
+     
 
       {/* 3. Waiting screen (profile submitted, awaiting admin approval) */}
       <Route

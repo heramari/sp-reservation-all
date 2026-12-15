@@ -1,3 +1,5 @@
+//BookingFormView.jsx
+
 import { useMemo, useState } from "react";
 import { CARD, FOCUS_RING } from "../Styles";
 import { PLACEHOLDER_ACTIVITIES } from "./Data";

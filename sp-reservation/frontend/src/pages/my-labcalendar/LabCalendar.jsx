@@ -1,3 +1,4 @@
+// LabCalendar.jsx
 import { useMemo, useState } from "react";
 import PageHeader from "../page-headers/LabCalendarHeader";
 import { PLACEHOLDER_EVENTS, PLACEHOLDER_USER_ID } from "./Data";
@@ -7,22 +8,25 @@ import CalendarGrid from "./CalendarGrid";
 import BookingsList from "./BookingsList";
 import BookingFormView from "./date-pick/BookingFormView";
 
-// Equipment names for one booking. New bookings keep a list of names;
-// the older sample bookings only have a single name.
 const equipmentNamesOf = (event) =>
   event.extendedProps.equipmentNames ?? [event.extendedProps.equipment];
 
 export default function LabCalendar({
+  user,
   events: initialEvents = PLACEHOLDER_EVENTS,
-  currentUserId = PLACEHOLDER_USER_ID,
-  currentUserName = "Doe",
+  currentUserId = user?.id || user?._id || user?.email || PLACEHOLDER_USER_ID,
+  currentUserName = user?.firstName
+    ? `${user.firstName} ${user.lastName || ""}`.trim()
+    : "Doe",
   onCreateBooking = (booking) => console.log("Created booking:", booking),
 }) {
   const [events, setEvents] = useState(initialEvents);
-  const [selectedDates, setSelectedDates] = useState([]); // filled when dates are clicked or dragged
-  const [visibleMonth, setVisibleMonth] = useState(undefined); // keeps the month when you come back
+  const [selectedDates, setSelectedDates] = useState([]);
+  const [visibleMonth, setVisibleMonth] = useState(undefined);
   const [equipmentFilter, setEquipmentFilter] = useState("all");
   const [roomFilter, setRoomFilter] = useState("all");
+
+  const isAdmin = user?.role === "admin";
 
   const equipmentOptions = useMemo(
     () => [...new Set(events.flatMap(equipmentNamesOf).filter(Boolean))],
@@ -44,13 +48,11 @@ export default function LabCalendar({
     [events, equipmentFilter, roomFilter]
   );
 
-  // Rooms that can be booked (not under maintenance)
   const bookableRooms = useMemo(
     () => PLACEHOLDER_ROOMS.filter((room) => room.status === "available"),
     []
   );
 
-  // Receives one booking per selected date
   const handleAddBookings = (bookings) => {
     const createdAt = Date.now();
 
@@ -83,7 +85,14 @@ export default function LabCalendar({
     setSelectedDates([]);
   };
 
-  // Dates were clicked or dragged: show the booking form instead of the calendar
+  // Admins can delete any booking; regular users can only delete their own
+  const handleDeleteBooking = (bookingToDelete) => {
+    const isOwner = bookingToDelete?.extendedProps?.userId === currentUserId;
+    if (!isAdmin && !isOwner) return;
+
+    setEvents((prev) => prev.filter((ev) => ev.id !== bookingToDelete.id));
+  };
+
   if (selectedDates.length > 0) {
     return (
       <BookingFormView
@@ -113,7 +122,9 @@ export default function LabCalendar({
       <CalendarGrid
         events={visibleEvents}
         currentUserId={currentUserId}
+        isAdmin={isAdmin}
         onOpenBooking={setSelectedDates}
+        onDeleteBooking={handleDeleteBooking}
         initialDate={visibleMonth}
         onMonthChange={setVisibleMonth}
       />

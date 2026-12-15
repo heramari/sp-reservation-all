@@ -58,7 +58,9 @@ const datesInRange = (start, end) => {
 export default function CalendarGrid({
   events,
   currentUserId,
+  isAdmin,
   onOpenBooking,
+  onDeleteBooking,
   initialDate,
   onMonthChange,
 }) {
@@ -168,8 +170,11 @@ export default function CalendarGrid({
       <BookingDetailsModal
         booking={selectedEvent}
         isMine={selectedEvent?.extendedProps?.userId === currentUserId}
+        isAdmin={isAdmin}
+        onDelete={onDeleteBooking}
         onClose={() => setSelectedEvent(null)}
       />
+      
     </section>
   );
 }
