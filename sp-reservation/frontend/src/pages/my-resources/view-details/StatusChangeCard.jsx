@@ -1,3 +1,4 @@
+// StatusChangeCard.jsx
 import { useId, useState } from "react";
 import { CARD, FOCUS_RING, SELECT, SELECT_ARROW } from "./Styles";
 
@@ -9,6 +10,7 @@ const STATUS_LABELS = {
 
 export default function StatusChangeCard({
   resourceName,
+  resourceNoun = "resource", // "equipment" | "room"
   status = "available",
   isAdmin,
   onStatusChange,
@@ -21,7 +23,7 @@ export default function StatusChangeCard({
 
   const selected = draft ?? status;
   const hasChange = selected !== status;
-  const cancelsBookings = selected !== "available";
+  const affectsBookings = selected !== "available";
 
   const handleCancel = () => {
     setDraft(null);
@@ -33,6 +35,16 @@ export default function StatusChangeCard({
     handleCancel();
   };
 
+  const impactDescription =
+    resourceNoun === "equipment"
+      ? `Setting the status to Maintenance or Unavailable will remove ${resourceName} from existing bookings while keeping the room reservations intact.`
+      : `Setting the status to Maintenance or Unavailable will cancel eligible bookings associated with ${resourceName}.`;
+
+  const confirmImpact =
+    resourceNoun === "equipment"
+      ? ` ${resourceName} will be removed from existing bookings.`
+      : " Eligible bookings will be cancelled.";
+
   return (
     <section className={`${CARD} px-5 py-4`}>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -41,8 +53,7 @@ export default function StatusChangeCard({
             <label htmlFor={id}>Set status</label>
           </h3>
           <p className="mt-0.5 mb-0 text-[12px] text-[#4b5563]">
-            Setting the status to Maintenance or Unavailable will cancel
-            eligible bookings associated with {resourceName}.
+            {impactDescription}
           </p>
         </div>
 
@@ -78,12 +89,12 @@ export default function StatusChangeCard({
       {confirming && (
         <div
           className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 ${
-            cancelsBookings ? "bg-[#fef2f2]" : "bg-[#f0fdf4]"
+            affectsBookings ? "bg-[#fef2f2]" : "bg-[#f0fdf4]"
           }`}
         >
           <p role="alert" className="m-0 text-[12px] font-semibold text-[#111]">
             Change {resourceName} to {STATUS_LABELS[selected]}?
-            {cancelsBookings && " Eligible bookings will be cancelled."}
+            {affectsBookings && confirmImpact}
           </p>
 
           <div className="flex items-center gap-2">
@@ -98,7 +109,7 @@ export default function StatusChangeCard({
               type="button"
               onClick={handleConfirm}
               className={`cursor-pointer rounded-lg border-0 px-4 py-2 text-[12px] font-bold text-white ${
-                cancelsBookings
+                affectsBookings
                   ? "bg-[#b91c1c] hover:bg-[#991b1b]"
                   : "bg-[#00b95c] hover:bg-[#00a651]"
               } ${FOCUS_RING}`}

@@ -46,6 +46,14 @@ function resolveImageUrl(imageUrl) {
   return `${API_URL}${imageUrl}`;
 }
 
+function hydrateBooking(b) {
+  return {
+    ...b,
+    start: b.start instanceof Date ? b.start : new Date(b.start),
+    end: b.end instanceof Date ? b.end : new Date(b.end),
+  };
+}
+
 async function uploadImageFile(file) {
   const form = new FormData();
   form.append("file", file);
@@ -62,12 +70,13 @@ async function uploadImageFile(file) {
 
 export default function Equipment({
   role = "user",
-  bookings = [],
+  bookings: initialBookings,
   onAddEquipment,
   onBookEquipment = (item, date) =>
     console.log("Book equipment:", item.equipmentName, date),
 }) {
   const [equipmentList, setEquipmentList] = useState([]);
+  const [liveBookings, setLiveBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -79,8 +88,20 @@ export default function Equipment({
     let ignore = false;
     (async () => {
       try {
-        const { data } = await api.get("/equipment");
-        if (!ignore) setEquipmentList(Array.isArray(data) ? data : []);
+        const [eqRes, bookingsRes] = await Promise.all([
+          api.get("/equipment"),
+          initialBookings
+            ? Promise.resolve({ data: initialBookings })
+            : api.get("/bookings"),
+        ]);
+        if (!ignore) {
+          setEquipmentList(Array.isArray(eqRes.data) ? eqRes.data : []);
+          setLiveBookings(
+            Array.isArray(bookingsRes.data)
+              ? bookingsRes.data.map(hydrateBooking)
+              : []
+          );
+        }
       } catch (err) {
         if (!ignore) setError(getErrorMessage(err, "Could not load equipment."));
       } finally {
@@ -90,23 +111,47 @@ export default function Equipment({
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [initialBookings]);
 
   const selectedEquipment = equipmentList.find(
     (eq) => eq.equipmentId === selectedId
   );
 
-  const equipmentBookings = useMemo(
-    () =>
-      selectedEquipment
-        ? bookings.filter((b) =>
-            b.extendedProps?.equipment
-              ?.toLowerCase()
-              .includes(selectedEquipment.equipmentName.toLowerCase())
-          )
-        : [],
-    [bookings, selectedEquipment]
-  );
+  const equipmentBookings = useMemo(() => {
+    if (!selectedEquipment) return [];
+
+    return liveBookings.reduce((acc, b) => {
+      const reservedList = b.extendedProps?.reservedEquipment || [];
+      const match = reservedList.find(
+        (r) =>
+          r.equipmentId === selectedEquipment.equipmentId ||
+          r.equipmentName?.toLowerCase() ===
+            selectedEquipment.equipmentName.toLowerCase()
+      );
+
+      if (match) {
+        const qtyLabel = `Reserved (×${match.quantity})`;
+        acc.push({
+          ...b,
+          extendedProps: {
+            ...b.extendedProps,
+            ownerName: b.extendedProps?.ownerName
+              ? `${b.extendedProps.ownerName} · ×${match.quantity}`
+              : qtyLabel,
+          },
+        });
+      } else if (
+        reservedList.length === 0 &&
+        b.extendedProps?.equipment
+          ?.toLowerCase()
+          .includes(selectedEquipment.equipmentName.toLowerCase())
+      ) {
+        acc.push(b);
+      }
+
+      return acc;
+    }, []);
+  }, [liveBookings, selectedEquipment]);
 
   const handleCreateEquipment = async (formData) => {
     setError("");
@@ -151,8 +196,20 @@ export default function Equipment({
     }
   };
 
-  const handleStatusChange = (newStatus) =>
-    handleUpdateEquipment({ status: newStatus });
+  const handleStatusChange = async (newStatus) => {
+      await handleUpdateEquipment({ status: newStatus });
+
+      if (newStatus !== "available" && !initialBookings) {
+        try {
+          const { data } = await api.get("/bookings");
+          setLiveBookings(
+            Array.isArray(data) ? data.map(hydrateBooking) : []
+          );
+        } catch {
+          // Non-blocking: calendar will still refresh on next navigation
+        }
+      }
+    };
 
   const handleRemoveImage = async () => {
     if (!selectedEquipment?.imageUrl || removingImage) return;

@@ -40,6 +40,14 @@ function resolveImageUrl(imageUrl) {
   return `${API_URL}${imageUrl}`;
 }
 
+function hydrateBooking(b) {
+  return {
+    ...b,
+    start: b.start instanceof Date ? b.start : new Date(b.start),
+    end: b.end instanceof Date ? b.end : new Date(b.end),
+  };
+}
+
 async function uploadImageFile(file) {
   const form = new FormData();
   form.append("file", file);
@@ -56,13 +64,14 @@ async function uploadImageFile(file) {
 
 export default function Rooms({
   role = "user",
-  bookings = [],
+  bookings: initialBookings,
   onAddRoom,
   onBookRoom = (room, date) => console.log("Book room:", room.roomName, date),
   onSaveClassSchedule,
   onUploadScheduleFile,
 }) {
   const [rooms, setRooms] = useState([]);
+  const [liveBookings, setLiveBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedRoomId, setSelectedRoomId] = useState(null);
@@ -74,8 +83,20 @@ export default function Rooms({
     let ignore = false;
     (async () => {
       try {
-        const { data } = await api.get("/rooms");
-        if (!ignore) setRooms(Array.isArray(data) ? data : []);
+        const [roomsRes, bookingsRes] = await Promise.all([
+          api.get("/rooms"),
+          initialBookings
+            ? Promise.resolve({ data: initialBookings })
+            : api.get("/bookings"),
+        ]);
+        if (!ignore) {
+          setRooms(Array.isArray(roomsRes.data) ? roomsRes.data : []);
+          setLiveBookings(
+            Array.isArray(bookingsRes.data)
+              ? bookingsRes.data.map(hydrateBooking)
+              : []
+          );
+        }
       } catch (err) {
         if (!ignore) setError(getErrorMessage(err, "Could not load rooms."));
       } finally {
@@ -85,17 +106,36 @@ export default function Rooms({
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [initialBookings]);
 
   const selectedRoom = rooms.find((r) => r.roomId === selectedRoomId);
 
-  const roomBookings = useMemo(
-    () =>
-      selectedRoom
-        ? bookings.filter((b) => b.extendedProps?.room === selectedRoom.roomName)
-        : [],
-    [bookings, selectedRoom]
-  );
+  const roomBookings = useMemo(() => {
+    if (!selectedRoom) return [];
+
+    return liveBookings
+      .filter(
+        (b) =>
+          b.extendedProps?.roomId === selectedRoom.roomId ||
+          b.extendedProps?.room === selectedRoom.roomName
+      )
+      .map((b) => {
+        const activity = b.extendedProps?.activity;
+        const owner = b.extendedProps?.ownerName;
+        const label =
+          owner && activity
+            ? `${owner} · ${activity}`
+            : owner || activity || "Reserved";
+
+        return {
+          ...b,
+          extendedProps: {
+            ...b.extendedProps,
+            ownerName: label,
+          },
+        };
+      });
+  }, [liveBookings, selectedRoom]);
 
   const handleCreateRoom = async (formData) => {
     setError("");
@@ -137,8 +177,35 @@ export default function Rooms({
     }
   };
 
-  const handleStatusChange = (newStatus) =>
-    handleUpdateRoom({ status: newStatus });
+  const handleStatusChange = async (newStatus) => {
+    if (!selectedRoom) return;
+    const targetRoomId = selectedRoom.roomId;
+    const targetRoomName = selectedRoom.roomName;
+
+    await handleUpdateRoom({ status: newStatus });
+
+    if (newStatus !== "available") {
+      if (!initialBookings) {
+        try {
+          const { data } = await api.get("/bookings");
+          setLiveBookings(
+            Array.isArray(data) ? data.map(hydrateBooking) : []
+          );
+          return;
+        } catch {
+          // Fall through to local cleanup if refresh fails
+        }
+      }
+
+      setLiveBookings((prev) =>
+        prev.filter(
+          (b) =>
+            b.extendedProps?.roomId !== targetRoomId &&
+            b.extendedProps?.room !== targetRoomName
+        )
+      );
+    }
+  };
 
   const handleRemoveImage = async () => {
     if (!selectedRoom?.imageUrl || removingImage) return;
@@ -169,11 +236,21 @@ export default function Rooms({
 
   const handleDeleteRoom = async () => {
     if (!selectedRoom) return;
+    const targetRoomId = selectedRoom.roomId;
+    const targetRoomName = selectedRoom.roomName;
     setError("");
-    try {
-      await api.delete(`/rooms/${selectedRoom.roomId}`);
 
-      setRooms((prev) => prev.filter((r) => r.roomId !== selectedRoom.roomId));
+    try {
+      await api.delete(`/rooms/${targetRoomId}`);
+
+      setRooms((prev) => prev.filter((r) => r.roomId !== targetRoomId));
+      setLiveBookings((prev) =>
+        prev.filter(
+          (b) =>
+            b.extendedProps?.roomId !== targetRoomId &&
+            b.extendedProps?.room !== targetRoomName
+        )
+      );
       setSelectedRoomId(null);
     } catch (err) {
       setError(getErrorMessage(err, "Could not delete room."));

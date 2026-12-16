@@ -1,12 +1,12 @@
-//BookingFormView.jsx
-
-import { useMemo, useState } from "react";
+// BookingFormView.jsx
+import { useEffect, useMemo, useState } from "react";
 import { CARD, FOCUS_RING } from "../Styles";
 import { PLACEHOLDER_ACTIVITIES } from "./Data";
 import TimeSlotPicker from "./TimeSlotPicker";
 import {
   ActivityAndRoomFields,
-  EquipmentAndPurposeFields,
+  EquipmentFields,
+  PurposeField,
 } from "./BookingDetailsFields";
 import BookingSummary from "./BookingSummary";
 
@@ -22,29 +22,141 @@ export default function BookingFormView({
   activityOptions = PLACEHOLDER_ACTIVITIES,
   roomOptions = [],
   equipmentOptions = [],
+  initialRoomId = "",
+  initialEquipment = null,
   onBack,
   onSubmitBooking,
 }) {
   const [activity, setActivity] = useState(activityOptions[0] || "");
-  const [roomId, setRoomId] = useState(roomOptions[0]?.roomId || "");
-  const [selectedEquipment, setSelectedEquipment] = useState([]);
+  const [roomId, setRoomId] = useState(
+    initialRoomId || roomOptions[0]?.roomId || ""
+  );
+  const [selectedEquipment, setSelectedEquipment] = useState(() =>
+    initialEquipment && initialEquipment.status === "available"
+      ? [
+          {
+            equipmentId: initialEquipment.equipmentId,
+            equipmentName: initialEquipment.equipmentName,
+            totalQuantity: initialEquipment.totalQuantity,
+            quantity: 1,
+          },
+        ]
+      : []
+  );
   const [purpose, setPurpose] = useState("");
   const [startHour, setStartHour] = useState(null);
   const [endHour, setEndHour] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const selectedRoom = roomOptions.find((room) => room.roomId === roomId);
+  useEffect(() => {
+    if (!roomId && roomOptions.length > 0) {
+      setRoomId(initialRoomId || roomOptions[0].roomId);
+    }
+  }, [roomId, roomOptions, initialRoomId]);
 
-  // Bookings for this room on any of the selected days
-  const dayRoomBookings = useMemo(() => {
+  const selectedRoom = roomOptions.find((room) => room.roomId === roomId);
+  const primaryDate = dates[0];
+
+  const blockedSlotEvents = useMemo(() => {
+    if (!primaryDate) return [];
     const selectedDays = new Set(dates.map((date) => date.toDateString()));
 
-    return events.filter(
-      (event) =>
-        selectedDays.has(event.start.toDateString()) &&
-        (!selectedRoom || event.extendedProps.room === selectedRoom.roomName)
-    );
-  }, [events, dates, selectedRoom]);
+    const classBlocks = events
+      .filter(
+        (event) =>
+          event.extendedProps?.isClassSchedule === true &&
+          selectedDays.has(new Date(event.start).toDateString()) &&
+          (!selectedRoom || event.extendedProps?.room === selectedRoom.roomName)
+      )
+      .map((ev, idx) => {
+        const s = new Date(ev.start);
+        const e = new Date(ev.end);
+        const endH = e.getHours() === 0 ? 24 : e.getHours();
+        return {
+          id: ev.id || `class-block-${idx}`,
+          start: atHour(primaryDate, s.getHours()),
+          end: atHour(primaryDate, endH),
+          title: ev.title || "Class Schedule",
+          extendedProps: ev.extendedProps,
+        };
+      });
+
+    if (selectedEquipment.length === 0) {
+      return classBlocks;
+    }
+
+    const equipmentBlocks = [];
+
+    for (let hour = 7; hour < 19; hour++) {
+      const unavailableNames = new Set();
+
+      for (const date of dates) {
+        const slotStart = atHour(date, hour).getTime();
+        const slotEnd = atHour(date, hour + 1).getTime();
+
+        for (const sel of selectedEquipment) {
+          const catalogItem = equipmentOptions.find(
+            (eq) => eq.equipmentId === sel.equipmentId
+          );
+          const totalStock = Number(
+            catalogItem?.totalQuantity ?? sel.totalQuantity ?? 0
+          );
+
+          let bookedQty = 0;
+          for (const ev of events) {
+            const evStart = new Date(ev.start).getTime();
+            const evEnd = new Date(ev.end).getTime();
+            if (evStart < slotEnd && evEnd > slotStart) {
+              const match = (ev.extendedProps?.reservedEquipment || []).find(
+                (r) =>
+                  r.equipmentId === sel.equipmentId ||
+                  r.equipmentName === sel.equipmentName
+              );
+              if (match) {
+                bookedQty += Number(match.quantity || 0);
+              }
+            }
+          }
+
+          const remaining = Math.max(0, totalStock - bookedQty);
+          if (sel.quantity > remaining) {
+            unavailableNames.add(sel.equipmentName);
+          }
+        }
+      }
+
+      if (unavailableNames.size > 0) {
+        equipmentBlocks.push({
+          id: `eq-block-${hour}`,
+          start: atHour(primaryDate, hour),
+          end: atHour(primaryDate, hour + 1),
+          title: `Unavailable · ${[...unavailableNames].join(", ")}`,
+          extendedProps: {},
+        });
+      }
+    }
+
+    return [...classBlocks, ...equipmentBlocks];
+  }, [events, dates, primaryDate, selectedRoom, selectedEquipment, equipmentOptions]);
+
+  useEffect(() => {
+    if (startHour === null || endHour === null) return;
+
+    const hasConflict = blockedSlotEvents.some((ev) => {
+      const evStartHour = new Date(ev.start).getHours();
+      const evEndHour = new Date(ev.end).getHours() || 24;
+      return evStartHour < endHour && evEndHour > startHour;
+    });
+
+    if (hasConflict) {
+      setStartHour(null);
+      setEndHour(null);
+      setError(
+        "Your previously selected time overlapped with an existing reservation for the selected equipment. Please pick an available time slot."
+      );
+    }
+  }, [blockedSlotEvents, startHour, endHour]);
 
   const handleRoomChange = (newRoomId) => {
     setRoomId(newRoomId);
@@ -54,6 +166,7 @@ export default function BookingFormView({
   };
 
   const handleAddEquipment = (equipment) => {
+    setError("");
     setSelectedEquipment((previous) => [
       ...previous,
       {
@@ -66,6 +179,7 @@ export default function BookingFormView({
   };
 
   const handleUpdateQuantity = (equipmentId, quantity) => {
+    setError("");
     setSelectedEquipment((previous) =>
       previous.map((item) =>
         item.equipmentId === equipmentId ? { ...item, quantity } : item
@@ -74,13 +188,15 @@ export default function BookingFormView({
   };
 
   const handleRemoveEquipment = (equipmentId) => {
+    setError("");
     setSelectedEquipment((previous) =>
       previous.filter((item) => item.equipmentId !== equipmentId)
     );
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting) return;
 
     if (startHour === null || endHour === null) {
       setError("Please select a time range before confirming.");
@@ -93,25 +209,31 @@ export default function BookingFormView({
     }
 
     setError("");
+    setSubmitting(true);
 
-    // One booking per selected date, all with the same details
-    onSubmitBooking(
-      dates.map((date) => ({
-        roomId,
-        roomName: selectedRoom?.roomName || "",
-        labActivity: activity,
-        startDateTime: atHour(date, startHour),
-        endDateTime: atHour(date, endHour),
-        purpose: purpose.trim(),
-        reservedEquipment: selectedEquipment.map(
-          ({ equipmentId, equipmentName, quantity }) => ({
-            equipmentId,
-            equipmentName,
-            quantity,
-          })
-        ),
-      }))
-    );
+    try {
+      await onSubmitBooking(
+        dates.map((date) => ({
+          roomId,
+          roomName: selectedRoom?.roomName || "",
+          labActivity: activity,
+          startDateTime: atHour(date, startHour).toISOString(),
+          endDateTime: atHour(date, endHour).toISOString(),
+          purpose: purpose.trim(),
+          reservedEquipment: selectedEquipment.map(
+            ({ equipmentId, equipmentName, quantity }) => ({
+              equipmentId,
+              equipmentName,
+              quantity,
+            })
+          ),
+        }))
+      );
+    } catch (err) {
+      setError(err?.message || "Failed to confirm booking.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -149,7 +271,7 @@ export default function BookingFormView({
               </h2>
 
               <p className="m-0 text-sm text-slate-600">
-                Choose your room, time, and any equipment you need.
+                Choose your room, equipment, and an available time slot.
               </p>
             </div>
 
@@ -162,11 +284,20 @@ export default function BookingFormView({
               roomOptions={roomOptions}
             />
 
+            <EquipmentFields
+              selectedEquipment={selectedEquipment}
+              onAddEquipment={handleAddEquipment}
+              onUpdateQuantity={handleUpdateQuantity}
+              onRemoveEquipment={handleRemoveEquipment}
+              equipmentOptions={equipmentOptions}
+            />
+
             <div className="mb-6">
               <TimeSlotPicker
+                selectedDate={primaryDate}
                 startHour={startHour}
                 endHour={endHour}
-                bookedEvents={dayRoomBookings}
+                bookedEvents={blockedSlotEvents}
                 onChangeRange={(start, end) => {
                   setError("");
                   setStartHour(start);
@@ -175,15 +306,7 @@ export default function BookingFormView({
               />
             </div>
 
-            <EquipmentAndPurposeFields
-              selectedEquipment={selectedEquipment}
-              onAddEquipment={handleAddEquipment}
-              onUpdateQuantity={handleUpdateQuantity}
-              onRemoveEquipment={handleRemoveEquipment}
-              equipmentOptions={equipmentOptions}
-              purpose={purpose}
-              onPurposeChange={setPurpose}
-            />
+            <PurposeField purpose={purpose} onPurposeChange={setPurpose} />
           </section>
 
           <BookingSummary
@@ -195,6 +318,7 @@ export default function BookingFormView({
             selectedEquipment={selectedEquipment}
             purpose={purpose}
             error={error}
+            submitting={submitting}
             onCancel={onBack}
           />
         </div>

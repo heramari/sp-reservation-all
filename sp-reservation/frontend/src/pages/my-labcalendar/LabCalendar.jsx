@@ -1,32 +1,89 @@
 // LabCalendar.jsx
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import PageHeader from "../page-headers/LabCalendarHeader";
-import { PLACEHOLDER_EVENTS, PLACEHOLDER_USER_ID } from "./Data";
-import { PLACEHOLDER_EQUIPMENT, PLACEHOLDER_ROOMS } from "../my-resources/Data";
 import CalendarFilters from "./CalendarFilters";
 import CalendarGrid from "./CalendarGrid";
 import BookingsList from "./BookingsList";
 import BookingFormView from "./date-pick/BookingFormView";
+import api, { getErrorMessage } from "../../api/client";
 
 const equipmentNamesOf = (event) =>
-  event.extendedProps.equipmentNames ?? [event.extendedProps.equipment];
+  event.extendedProps?.equipmentNames ?? [event.extendedProps?.equipment];
+
+function hydrateEvent(ev) {
+  return {
+    ...ev,
+    start: ev.start instanceof Date ? ev.start : new Date(ev.start),
+    end: ev.end instanceof Date ? ev.end : new Date(ev.end),
+  };
+}
 
 export default function LabCalendar({
   user,
-  events: initialEvents = PLACEHOLDER_EVENTS,
-  currentUserId = user?.id || user?._id || user?.email || PLACEHOLDER_USER_ID,
-  currentUserName = user?.firstName
-    ? `${user.firstName} ${user.lastName || ""}`.trim()
-    : "Doe",
-  onCreateBooking = (booking) => console.log("Created booking:", booking),
+  currentUserId = user?.userId || user?.id || user?._id || "",
+  onCreateBooking,
 }) {
-  const [events, setEvents] = useState(initialEvents);
-  const [selectedDates, setSelectedDates] = useState([]);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [events, setEvents] = useState([]);
+  const [rooms, setRooms] = useState([]);
+  const [equipment, setEquipment] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedDates, setSelectedDates] = useState(() => {
+    const prefillDate = location.state?.prefillDate;
+    return prefillDate ? [new Date(prefillDate)] : [];
+  });
+  const [prefillEquipment, setPrefillEquipment] = useState(
+    () => location.state?.prefillEquipment || null
+  );
+  const [prefillRoomId, setPrefillRoomId] = useState(
+    () => location.state?.prefillRoomId || ""
+  );
   const [visibleMonth, setVisibleMonth] = useState(undefined);
   const [equipmentFilter, setEquipmentFilter] = useState("all");
   const [roomFilter, setRoomFilter] = useState("all");
 
   const isAdmin = user?.role === "admin";
+
+  // Clear router state once consumed so browser refresh doesn't re-open the form
+  useEffect(() => {
+    if (location.state) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
+
+  useEffect(() => {
+    let ignore = false;
+    (async () => {
+      try {
+        const [bookingsRes, roomsRes, equipmentRes] = await Promise.all([
+          api.get("/bookings"),
+          api.get("/rooms"),
+          api.get("/equipment"),
+        ]);
+        if (!ignore) {
+          const bookingList = Array.isArray(bookingsRes.data)
+            ? bookingsRes.data.map(hydrateEvent)
+            : [];
+          setEvents(bookingList);
+          setRooms(Array.isArray(roomsRes.data) ? roomsRes.data : []);
+          setEquipment(Array.isArray(equipmentRes.data) ? equipmentRes.data : []);
+        }
+      } catch (err) {
+        if (!ignore) {
+          setError(getErrorMessage(err, "Failed to load calendar data."));
+        }
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    })();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const equipmentOptions = useMemo(
     () => [...new Set(events.flatMap(equipmentNamesOf).filter(Boolean))],
@@ -34,7 +91,7 @@ export default function LabCalendar({
   );
 
   const roomOptions = useMemo(
-    () => [...new Set(events.map((e) => e.extendedProps.room))],
+    () => [...new Set(events.map((e) => e.extendedProps?.room).filter(Boolean))],
     [events]
   );
 
@@ -42,55 +99,55 @@ export default function LabCalendar({
     () =>
       events.filter(
         (e) =>
-          (equipmentFilter === "all" || equipmentNamesOf(e).includes(equipmentFilter)) &&
-          (roomFilter === "all" || e.extendedProps.room === roomFilter)
+          (equipmentFilter === "all" ||
+            equipmentNamesOf(e).includes(equipmentFilter)) &&
+          (roomFilter === "all" || e.extendedProps?.room === roomFilter)
       ),
     [events, equipmentFilter, roomFilter]
   );
 
   const bookableRooms = useMemo(
-    () => PLACEHOLDER_ROOMS.filter((room) => room.status === "available"),
-    []
+    () => rooms.filter((room) => room.status === "available"),
+    [rooms]
   );
 
-  const handleAddBookings = (bookings) => {
-    const createdAt = Date.now();
-
-    const newEvents = bookings.map((booking, index) => {
-      const equipmentSummary =
-        booking.reservedEquipment.length > 0
-          ? booking.reservedEquipment
-              .map((eq) => `${eq.equipmentName} (×${eq.quantity})`)
-              .join(", ")
-          : "None";
-
-      return {
-        id: `r-${createdAt}-${index}`,
-        start: booking.startDateTime,
-        end: booking.endDateTime,
-        extendedProps: {
-          userId: currentUserId,
-          ownerName: currentUserName,
-          room: booking.roomName,
-          equipment: equipmentSummary,
-          equipmentNames: booking.reservedEquipment.map((eq) => eq.equipmentName),
-          activity: booking.labActivity,
-          purpose: booking.purpose,
-        },
-      };
-    });
-
-    setEvents((prev) => [...prev, ...newEvents]);
-    bookings.forEach((booking) => onCreateBooking(booking));
+  const handleCloseBookingForm = () => {
     setSelectedDates([]);
+    setPrefillEquipment(null);
+    setPrefillRoomId("");
+  };
+
+  const handleAddBookings = async (bookingsPayload) => {
+    setError("");
+    try {
+      const { data: created } = await api.post("/bookings", {
+        bookings: bookingsPayload,
+      });
+      const hydrated = (Array.isArray(created) ? created : []).map(hydrateEvent);
+      setEvents((prev) => [...prev, ...hydrated]);
+      bookingsPayload.forEach((b) => onCreateBooking?.(b));
+      handleCloseBookingForm();
+    } catch (err) {
+      const msg = getErrorMessage(err, "Failed to create booking.");
+      throw new Error(msg);
+    }
   };
 
   // Admins can delete any booking; regular users can only delete their own
-  const handleDeleteBooking = (bookingToDelete) => {
+  const handleDeleteBooking = async (bookingToDelete) => {
     const isOwner = bookingToDelete?.extendedProps?.userId === currentUserId;
     if (!isAdmin && !isOwner) return;
 
+    setError("");
+    const previous = events;
     setEvents((prev) => prev.filter((ev) => ev.id !== bookingToDelete.id));
+
+    try {
+      await api.delete(`/bookings/${bookingToDelete.id}`);
+    } catch (err) {
+      setEvents(previous);
+      setError(getErrorMessage(err, "Failed to delete booking."));
+    }
   };
 
   if (selectedDates.length > 0) {
@@ -99,8 +156,10 @@ export default function LabCalendar({
         dates={selectedDates}
         events={events}
         roomOptions={bookableRooms}
-        equipmentOptions={PLACEHOLDER_EQUIPMENT}
-        onBack={() => setSelectedDates([])}
+        equipmentOptions={equipment}
+        initialRoomId={prefillRoomId}
+        initialEquipment={prefillEquipment}
+        onBack={handleCloseBookingForm}
         onSubmitBooking={handleAddBookings}
       />
     );
@@ -109,6 +168,15 @@ export default function LabCalendar({
   return (
     <div>
       <PageHeader />
+
+      {error && (
+        <p
+          role="alert"
+          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700"
+        >
+          {error}
+        </p>
+      )}
 
       <CalendarFilters
         equipmentOptions={equipmentOptions}
@@ -119,17 +187,25 @@ export default function LabCalendar({
         onRoomChange={setRoomFilter}
       />
 
-      <CalendarGrid
-        events={visibleEvents}
-        currentUserId={currentUserId}
-        isAdmin={isAdmin}
-        onOpenBooking={setSelectedDates}
-        onDeleteBooking={handleDeleteBooking}
-        initialDate={visibleMonth}
-        onMonthChange={setVisibleMonth}
-      />
+      {loading ? (
+        <p className="my-7 text-center text-[13px] text-[#6b7280]">
+          Loading calendar...
+        </p>
+      ) : (
+        <>
+          <CalendarGrid
+            events={visibleEvents}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            onOpenBooking={setSelectedDates}
+            onDeleteBooking={handleDeleteBooking}
+            initialDate={visibleMonth}
+            onMonthChange={setVisibleMonth}
+          />
 
-      <BookingsList events={events} />
+          <BookingsList events={events} />
+        </>
+      )}
     </div>
   );
 }

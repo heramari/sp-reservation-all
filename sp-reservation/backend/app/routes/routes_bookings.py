@@ -1,0 +1,220 @@
+# app/routes/routes_bookings.py
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.db import bookings, equipment, rooms
+from app.deps import get_current_user
+from .utils import parse_object_id
+
+router = APIRouter(prefix="/bookings", tags=["bookings"])
+
+
+class ReservedEquipmentIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    equipmentId: str = Field(..., min_length=1)
+    equipmentName: str = Field(..., min_length=1)
+    quantity: int = Field(..., ge=1)
+
+
+class BookingItemIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    roomId: str = Field(..., min_length=1)
+    roomName: str = Field(..., min_length=1)
+    labActivity: str = Field(..., min_length=1)
+    startDateTime: datetime
+    endDateTime: datetime
+    purpose: str = ""
+    reservedEquipment: List[ReservedEquipmentIn] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if self.endDateTime <= self.startDateTime:
+            raise ValueError("End time must be after start time.")
+        return self
+
+
+class BatchBookingCreateIn(BaseModel):
+    bookings: List[BookingItemIn] = Field(..., min_length=1)
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _iso_utc(dt: datetime) -> str:
+    return _to_utc(dt).isoformat().replace("+00:00", "Z")
+
+
+def booking_out(doc: dict) -> dict:
+    reserved = doc.get("reservedEquipment", [])
+    equipment_summary = (
+        ", ".join(f"{eq['equipmentName']} (×{eq['quantity']})" for eq in reserved)
+        if reserved
+        else "None"
+    )
+    return {
+        "id": str(doc["_id"]),
+        "start": _iso_utc(doc["startDateTime"]),
+        "end": _iso_utc(doc["endDateTime"]),
+        "extendedProps": {
+            "userId": doc["userId"],
+            "ownerName": doc["ownerName"],
+            "roomId": doc["roomId"],
+            "room": doc["roomName"],
+            "equipment": equipment_summary,
+            "equipmentNames": [eq["equipmentName"] for eq in reserved],
+            "reservedEquipment": reserved,
+            "activity": doc["labActivity"],
+            "purpose": doc.get("purpose", ""),
+        },
+    }
+
+
+@router.get("")
+async def list_bookings(
+    userId: Optional[str] = Query(default=None),
+    _user: dict = Depends(get_current_user),
+):
+    """Returns all bookings (or bookings for a specific userId on MyProfile)."""
+    if _user.get("approvalStatus") != "approved":
+        raise HTTPException(status_code=403, detail="Account not approved.")
+
+    query = {"userId": userId} if userId else {}
+    docs = await bookings.find(query).sort("startDateTime", 1).to_list(2000)
+    return [booking_out(doc) for doc in docs]
+
+
+@router.post("")
+async def create_bookings(
+    body: BatchBookingCreateIn,
+    user: dict = Depends(get_current_user),
+):
+    """Allows shared room usage while validating equipment availability & stock."""
+    if user.get("approvalStatus") != "approved":
+        raise HTTPException(status_code=403, detail="Account not approved.")
+
+    owner_name = (
+        f"{user.get('firstName', '')} {user.get('lastName', '')}".strip()
+        or user.get("email", "User")
+    )
+    user_id = str(user["_id"])
+
+    batch_equipment_usage: list[tuple[str, datetime, datetime, int]] = []
+    docs_to_insert = []
+
+    for item in body.bookings:
+        start_dt = _to_utc(item.startDateTime)
+        end_dt = _to_utc(item.endDateTime)
+        date_label = start_dt.strftime("%b %d, %Y")
+
+        # 1. Verify room exists & is open (multiple users may share the room)
+        room_oid = parse_object_id(item.roomId, "Room")
+        room_doc = await rooms.find_one({"_id": room_oid})
+        if room_doc is None:
+            raise HTTPException(status_code=404, detail="Selected room not found.")
+        if room_doc.get("status") != "available":
+            raise HTTPException(
+                status_code=409,
+                detail=f"{room_doc['roomName']} is currently {room_doc.get('status')}.",
+            )
+
+        # 2. Check each requested equipment's status & available quantity
+        for req_eq in item.reservedEquipment:
+            eq_oid = parse_object_id(req_eq.equipmentId, "Equipment")
+            eq_doc = await equipment.find_one({"_id": eq_oid})
+            if eq_doc is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Equipment '{req_eq.equipmentName}' not found.",
+                )
+            if eq_doc.get("status") != "available":
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{eq_doc['equipmentName']} is currently {eq_doc.get('status')}.",
+                )
+
+            total_qty = int(eq_doc.get("totalQuantity", 0))
+
+            # Sum quantities already booked in MongoDB that overlap [start_dt, end_dt)
+            overlapping_docs = await bookings.find(
+                {
+                    "startDateTime": {"$lt": end_dt},
+                    "endDateTime": {"$gt": start_dt},
+                    "reservedEquipment.equipmentId": req_eq.equipmentId,
+                }
+            ).to_list(500)
+
+            booked_qty = 0
+            for ob in overlapping_docs:
+                for reserved in ob.get("reservedEquipment", []):
+                    if reserved.get("equipmentId") == req_eq.equipmentId:
+                        booked_qty += int(reserved.get("quantity", 0))
+
+            # Add any overlapping usage from earlier items in this batch
+            for b_eq_id, b_start, b_end, b_qty in batch_equipment_usage:
+                if b_eq_id == req_eq.equipmentId and b_start < end_dt and b_end > start_dt:
+                    booked_qty += b_qty
+
+            remaining = max(0, total_qty - booked_qty)
+            if req_eq.quantity > remaining:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"{eq_doc['equipmentName']} is unavailable for this timeslot on "
+                        f"{date_label}: {remaining} of {total_qty} unit(s) left."
+                    ),
+                )
+
+            batch_equipment_usage.append(
+                (req_eq.equipmentId, start_dt, end_dt, req_eq.quantity)
+            )
+
+        docs_to_insert.append(
+            {
+                "userId": user_id,
+                "ownerName": owner_name,
+                "roomId": item.roomId,
+                "roomName": room_doc["roomName"],
+                "labActivity": item.labActivity,
+                "startDateTime": start_dt,
+                "endDateTime": end_dt,
+                "purpose": item.purpose,
+                "reservedEquipment": [eq.model_dump() for eq in item.reservedEquipment],
+                "createdAt": datetime.now(timezone.utc),
+            }
+        )
+
+    result = await bookings.insert_many(docs_to_insert)
+    for doc, inserted_id in zip(docs_to_insert, result.inserted_ids):
+        doc["_id"] = inserted_id
+
+    return [booking_out(doc) for doc in docs_to_insert]
+
+
+@router.delete("/{booking_id}")
+async def delete_booking(
+    booking_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """Deletes a booking if requested by its owner or an admin."""
+    object_id = parse_object_id(booking_id, "Booking")
+    existing = await bookings.find_one({"_id": object_id})
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+
+    is_admin = user.get("role") == "admin"
+    is_owner = existing.get("userId") == str(user["_id"])
+    if not is_admin and not is_owner:
+        raise HTTPException(
+            status_code=403, detail="You can only delete your own bookings."
+        )
+
+    await bookings.delete_one({"_id": object_id})
+    return {"ok": True}

@@ -1,5 +1,4 @@
-#routes_equipment.py
-
+# routes_equipment.py
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -7,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.db import equipment, reservations
+from app.db import bookings, equipment
 from app.deps import get_current_user, require_role
 from app.routes.routes_images import delete_image
 from app.routes.utils import parse_object_id
@@ -56,6 +55,29 @@ def equipment_out(doc: dict) -> dict:
 NAME_TAKEN = HTTPException(status_code=409, detail="Equipment with that name already exists.")
 
 
+async def _remove_equipment_from_bookings(equipment_id: str, equipment_name: str) -> None:
+    """Pulls the equipment from all bookings without deleting the bookings themselves."""
+    match_filter = {
+        "$or": [
+            {"reservedEquipment.equipmentId": equipment_id},
+            {"reservedEquipment.equipmentName": equipment_name},
+        ]
+    }
+    await bookings.update_many(
+        match_filter,
+        {
+            "$pull": {
+                "reservedEquipment": {
+                    "$or": [
+                        {"equipmentId": equipment_id},
+                        {"equipmentName": equipment_name},
+                    ]
+                }
+            }
+        },
+    )
+
+
 @router.get("")
 async def list_equipment(_user: dict = Depends(get_current_user)):
     docs = await equipment.find({}).sort("equipmentName", 1).to_list(1000)
@@ -99,6 +121,12 @@ async def update_equipment(
     if doc is None:
         raise HTTPException(status_code=404, detail="Equipment not found.")
 
+    # Remove this equipment from existing bookings while keeping the room bookings intact
+    if changes.get("status") in {"maintenance", "unavailable"}:
+        await _remove_equipment_from_bookings(
+            equipment_id, doc.get("equipmentName", "")
+        )
+
     if "imageUrl" in changes and old_image_url and old_image_url != changes["imageUrl"]:
         await delete_image(old_image_url)
 
@@ -113,9 +141,8 @@ async def delete_equipment(equipment_id: str, _admin: dict = Depends(require_rol
     if doc is None:
         raise HTTPException(status_code=404, detail="Equipment not found.")
 
-    await reservations.update_many(
-        {"reservedEquipment.equipmentId": equipment_id},
-        {"$pull": {"reservedEquipment": {"equipmentId": equipment_id}}},
+    await _remove_equipment_from_bookings(
+        equipment_id, doc.get("equipmentName", "")
     )
     await delete_image(doc.get("imageUrl"))
     return Response(status_code=204)

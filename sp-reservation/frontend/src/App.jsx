@@ -23,7 +23,6 @@ import FillProfileInfo from "./pages/login/FillProfileInfo";
 import PendingApproval from "./pages/login/PendingApproval";
 import { fetchCurrentUser, logoutUser } from "./api/auth";
 
-// The frame around every authenticated & approved page: top bar, sidebar, and <Outlet />.
 function MainLayout({ user, onSignOut }) {
   const currentRole = user?.role || "user";
 
@@ -97,7 +96,6 @@ function AppRoutes() {
   const isApproved = isSignedIn && status === "approved";
   const homeRoute = user?.role === "admin" ? "/overview" : "/calendar";
 
-  // Helper that sends any user to whichever screen matches their current state
   const defaultRoute = !isSignedIn
     ? "/login"
     : status === "incomplete"
@@ -164,9 +162,38 @@ function AppRoutes() {
         <Route path="/calendar" element={<LabCalendar user={user} />} />
         <Route
           path="/equipment"
-          element={<Equipment role={user?.role} user={user} />}
+          element={
+            <Equipment
+              role={user?.role}
+              user={user}
+              onBookEquipment={(item, date) =>
+                navigate("/calendar", {
+                  state: {
+                    prefillDate: date.toISOString(),
+                    prefillEquipment: item,
+                  },
+                })
+              }
+            />
+          }
         />
-        <Route path="/rooms" element={<Rooms role={user?.role} user={user} />} />
+        <Route
+          path="/rooms"
+          element={
+            <Rooms
+              role={user?.role}
+              user={user}
+              onBookRoom={(room, date) =>
+                navigate("/calendar", {
+                  state: {
+                    prefillDate: date.toISOString(),
+                    prefillRoomId: room.roomId,
+                  },
+                })
+              }
+            />
+          }
+        />
         <Route
           path="/profile"
           element={<MyProfile user={user} onUserUpdated={setUser} />}

@@ -1,5 +1,4 @@
-#routes_rooms.py
-
+# routes_rooms.py
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -7,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.db import reservations, rooms
+from app.db import bookings, rooms
 from app.deps import get_current_user, require_role
 from .routes_images import delete_image
 from .utils import parse_object_id
@@ -93,6 +92,10 @@ async def update_room(room_id: str, body: RoomUpdate, _admin: dict = Depends(req
     if doc is None:
         raise HTTPException(status_code=404, detail="Room not found.")
 
+    # Cancel all bookings for this room if it is placed in Maintenance or Unavailable
+    if changes.get("status") in {"maintenance", "unavailable"}:
+        await bookings.delete_many({"roomId": room_id})
+
     if "imageUrl" in changes and old_image_url and old_image_url != changes["imageUrl"]:
         await delete_image(old_image_url)
 
@@ -107,6 +110,6 @@ async def delete_room(room_id: str, _admin: dict = Depends(require_role("admin")
     if doc is None:
         raise HTTPException(status_code=404, detail="Room not found.")
 
-    await reservations.delete_many({"roomId": room_id})
+    await bookings.delete_many({"roomId": room_id})
     await delete_image(doc.get("imageUrl"))
     return Response(status_code=204)

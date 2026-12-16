@@ -4,14 +4,13 @@ from pymongo import AsyncMongoClient
 
 from .config import settings
 
-# PyMongo's built-in async client (it replaces Motor, which is deprecated).
 client = AsyncMongoClient(settings.mongodb_uri)
 db = client[settings.mongodb_db]
 
 users = db["users"]
 rooms = db["rooms"]
 equipment = db["equipment"]
-reservations = db["reservations"]
+bookings = db["bookings"]
 
 
 async def create_indexes() -> None:

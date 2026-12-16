@@ -24,7 +24,11 @@ const CALENDAR_WRAPPER = [
   "[&_.fc_.fc-col-header-cell-cushion]:font-medium",
   "[&_.fc_.fc-col-header-cell-cushion]:text-[#111]",
   "[&_.fc_.fc-col-header-cell-cushion]:no-underline",
-  "[&_.fc_.fc-daygrid-day-frame]:min-h-[74px]",
+
+  //added
+  "[&_.fc_.fc-daygrid-day-frame]:!min-h-[400px]",
+  "lg:[&_.fc_.fc-daygrid-day-frame]:!min-h-[130px]",
+
   "[&_.fc_.fc-daygrid-day-number]:p-[6px_8px]",
   "[&_.fc_.fc-daygrid-day-number]:text-[10px]",
   "[&_.fc_.fc-daygrid-day-number]:font-medium",
