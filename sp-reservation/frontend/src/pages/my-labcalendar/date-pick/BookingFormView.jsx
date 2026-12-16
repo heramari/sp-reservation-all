@@ -9,6 +9,7 @@ import {
   PurposeField,
 } from "./BookingDetailsFields";
 import BookingSummary from "./BookingSummary";
+import { toMinutes } from "../../my-resources/view-details/class-schedule-card/ScheduleUtils";
 
 const atHour = (date, hour) => {
   const result = new Date(date);
@@ -22,6 +23,7 @@ export default function BookingFormView({
   activityOptions = PLACEHOLDER_ACTIVITIES,
   roomOptions = [],
   equipmentOptions = [],
+  classSchedules = [],
   initialRoomId = "",
   initialEquipment = null,
   onBack,
@@ -60,28 +62,42 @@ export default function BookingFormView({
 
   const blockedSlotEvents = useMemo(() => {
     if (!primaryDate) return [];
-    const selectedDays = new Set(dates.map((date) => date.toDateString()));
 
-    const classBlocks = events
-      .filter(
-        (event) =>
-          event.extendedProps?.isClassSchedule === true &&
-          selectedDays.has(new Date(event.start).toDateString()) &&
-          (!selectedRoom || event.extendedProps?.room === selectedRoom.roomName)
-      )
-      .map((ev, idx) => {
-        const s = new Date(ev.start);
-        const e = new Date(ev.end);
-        const endH = e.getHours() === 0 ? 24 : e.getHours();
-        return {
-          id: ev.id || `class-block-${idx}`,
-          start: atHour(primaryDate, s.getHours()),
-          end: atHour(primaryDate, endH),
-          title: ev.title || "Class Schedule",
-          extendedProps: ev.extendedProps,
-        };
-      });
+    // 1. Recurring weekly class schedules saved for the selected room
+    const classBlocks = [];
+    for (let hour = 7; hour < 19; hour++) {
+      const slotStartMin = hour * 60;
+      const slotEndMin = (hour + 1) * 60;
+      const matchedClasses = new Set();
 
+      for (const date of dates) {
+        const dayId = date.getDay(); // 1 = Mon ... 6 = Sat, 0 = Sun
+        for (const cls of classSchedules) {
+          if (cls.roomId !== roomId) continue;
+          if (!(cls.daysOfWeek || []).includes(dayId)) continue;
+
+          const clsStart = toMinutes(cls.startTime);
+          const clsEnd = toMinutes(cls.endTime);
+          if (clsStart === null || clsEnd === null) continue;
+
+          if (slotStartMin < clsEnd && slotEndMin > clsStart) {
+            matchedClasses.add(cls.className);
+          }
+        }
+      }
+
+      if (matchedClasses.size > 0) {
+        classBlocks.push({
+          id: `class-block-${hour}`,
+          start: atHour(primaryDate, hour),
+          end: atHour(primaryDate, hour + 1),
+          title: `Class · ${[...matchedClasses].join(", ")}`,
+          extendedProps: {},
+        });
+      }
+    }
+
+    // 2. Equipment stock conflicts across all rooms
     if (selectedEquipment.length === 0) {
       return classBlocks;
     }
@@ -138,7 +154,15 @@ export default function BookingFormView({
     }
 
     return [...classBlocks, ...equipmentBlocks];
-  }, [events, dates, primaryDate, selectedRoom, selectedEquipment, equipmentOptions]);
+  }, [
+    events,
+    dates,
+    primaryDate,
+    roomId,
+    classSchedules,
+    selectedEquipment,
+    equipmentOptions,
+  ]);
 
   useEffect(() => {
     if (startHour === null || endHour === null) return;
@@ -153,7 +177,7 @@ export default function BookingFormView({
       setStartHour(null);
       setEndHour(null);
       setError(
-        "Your previously selected time overlapped with an existing reservation for the selected equipment. Please pick an available time slot."
+        "Your previously selected time overlapped with a blocked class or equipment reservation. Please pick an available time slot."
       );
     }
   }, [blockedSlotEvents, startHour, endHour]);

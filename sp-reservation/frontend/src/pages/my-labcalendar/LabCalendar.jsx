@@ -30,6 +30,7 @@ export default function LabCalendar({
   const [events, setEvents] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [equipment, setEquipment] = useState([]);
+  const [classSchedules, setClassSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedDates, setSelectedDates] = useState(() => {
@@ -48,7 +49,6 @@ export default function LabCalendar({
 
   const isAdmin = user?.role === "admin";
 
-  // Clear router state once consumed so browser refresh doesn't re-open the form
   useEffect(() => {
     if (location.state) {
       navigate(location.pathname, { replace: true, state: null });
@@ -59,11 +59,13 @@ export default function LabCalendar({
     let ignore = false;
     (async () => {
       try {
-        const [bookingsRes, roomsRes, equipmentRes] = await Promise.all([
-          api.get("/bookings"),
-          api.get("/rooms"),
-          api.get("/equipment"),
-        ]);
+        const [bookingsRes, roomsRes, equipmentRes, schedulesRes] =
+          await Promise.all([
+            api.get("/bookings"),
+            api.get("/rooms"),
+            api.get("/equipment"),
+            api.get("/class-schedules"),
+          ]);
         if (!ignore) {
           const bookingList = Array.isArray(bookingsRes.data)
             ? bookingsRes.data.map(hydrateEvent)
@@ -71,6 +73,9 @@ export default function LabCalendar({
           setEvents(bookingList);
           setRooms(Array.isArray(roomsRes.data) ? roomsRes.data : []);
           setEquipment(Array.isArray(equipmentRes.data) ? equipmentRes.data : []);
+          setClassSchedules(
+            Array.isArray(schedulesRes.data) ? schedulesRes.data : []
+          );
         }
       } catch (err) {
         if (!ignore) {
@@ -133,7 +138,6 @@ export default function LabCalendar({
     }
   };
 
-  // Admins can delete any booking; regular users can only delete their own
   const handleDeleteBooking = async (bookingToDelete) => {
     const isOwner = bookingToDelete?.extendedProps?.userId === currentUserId;
     if (!isAdmin && !isOwner) return;
@@ -157,6 +161,7 @@ export default function LabCalendar({
         events={events}
         roomOptions={bookableRooms}
         equipmentOptions={equipment}
+        classSchedules={classSchedules}
         initialRoomId={prefillRoomId}
         initialEquipment={prefillEquipment}
         onBack={handleCloseBookingForm}

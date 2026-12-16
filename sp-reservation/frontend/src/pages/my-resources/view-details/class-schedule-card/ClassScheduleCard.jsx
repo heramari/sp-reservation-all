@@ -1,3 +1,4 @@
+// ClassScheduleCard.jsx
 import { useMemo, useRef, useState } from "react";
 import { CARD, FOCUS_RING } from "../Styles";
 import { Icon, ICONS } from "./Icon";
@@ -20,12 +21,9 @@ export default function ClassScheduleCard({
   onUploadScheduleFile,
 }) {
   const [activeTab, setActiveTab] = useState("form");
-
-  // Used when the parent doesn't pass `classSchedules`
   const [localSchedules, setLocalSchedules] = useState([]);
   const isLocal = classSchedules === undefined;
 
-  // What is saved for this room, as one block per day
   const savedBlocks = useMemo(
     () =>
       expandSchedules(
@@ -34,9 +32,9 @@ export default function ClassScheduleCard({
     [classSchedules, localSchedules, room?.roomId]
   );
 
-  const [blocks, setBlocks] = useState(savedBlocks); // what is on the calendar now
-  const [baseline, setBaseline] = useState(savedBlocks); // what was last saved
-  const [editingId, setEditingId] = useState(null); // block whose name box is open
+  const [blocks, setBlocks] = useState(savedBlocks);
+  const [baseline, setBaseline] = useState(savedBlocks);
+  const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState("");
   const nextId = useRef(0);
 
@@ -50,7 +48,6 @@ export default function ClassScheduleCard({
   const canClearAll =
     isLocal || Boolean(onSaveClassSchedules) || Boolean(onClearClassSchedules);
 
-  // Start over when the room changes, or when saved data changes from outside
   const savedKey = signature(savedBlocks);
   const [synced, setSynced] = useState({ roomId: room?.roomId, savedKey });
   if (synced.roomId !== room?.roomId || synced.savedKey !== savedKey) {
@@ -64,7 +61,6 @@ export default function ClassScheduleCard({
     }
   }
 
-  // A drag on the calendar: add an unnamed block and open its name box
   const handleSelectRange = ({ day, start, end }) => {
     const id = `new-${nextId.current++}`;
     setBlocks((previous) => [...previous, { id, name: "", day, start, end, isNew: true }]);
@@ -72,8 +68,21 @@ export default function ClassScheduleCard({
     setError("");
   };
 
-  // Enter or clicking away keeps the name. Only close editingId if it still belongs to THIS block
-  // so blurring an older block doesn't close a newly dragged block's input.
+  const handleParsedBlocks = (parsedBlocks) => {
+    const hydrated = parsedBlocks.map((b) => ({
+      id: `ocr-${nextId.current++}`,
+      name: b.name || "",
+      day: b.day,
+      start: b.start,
+      end: b.end,
+      isNew: true,
+    }));
+    setBlocks((previous) => [...previous, ...hydrated]);
+    setEditingId(null);
+    setError("");
+    setActiveTab("form");
+  };
+
   const handleCommitName = (id, rawName) => {
     const name = rawName.trim();
     setBlocks((previous) =>
@@ -97,7 +106,6 @@ export default function ClassScheduleCard({
     setError("");
   };
 
-  // Wipes all saved schedules for this room (e.g., when a new semester starts)
   const handleClearAllSaved = () => {
     if (!canClearAll) {
       setError("Clearing schedules is not connected yet.");
@@ -222,6 +230,7 @@ export default function ClassScheduleCard({
       ) : (
         <ScheduleUpload
           roomId={room?.roomId}
+          onParsedBlocks={handleParsedBlocks}
           onUploadScheduleFile={onUploadScheduleFile}
         />
       )}

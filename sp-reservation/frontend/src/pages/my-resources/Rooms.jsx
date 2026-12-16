@@ -67,11 +67,11 @@ export default function Rooms({
   bookings: initialBookings,
   onAddRoom,
   onBookRoom = (room, date) => console.log("Book room:", room.roomName, date),
-  onSaveClassSchedule,
   onUploadScheduleFile,
 }) {
   const [rooms, setRooms] = useState([]);
   const [liveBookings, setLiveBookings] = useState([]);
+  const [classSchedules, setClassSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedRoomId, setSelectedRoomId] = useState(null);
@@ -83,11 +83,12 @@ export default function Rooms({
     let ignore = false;
     (async () => {
       try {
-        const [roomsRes, bookingsRes] = await Promise.all([
+        const [roomsRes, bookingsRes, schedulesRes] = await Promise.all([
           api.get("/rooms"),
           initialBookings
             ? Promise.resolve({ data: initialBookings })
             : api.get("/bookings"),
+          api.get("/class-schedules"),
         ]);
         if (!ignore) {
           setRooms(Array.isArray(roomsRes.data) ? roomsRes.data : []);
@@ -95,6 +96,9 @@ export default function Rooms({
             Array.isArray(bookingsRes.data)
               ? bookingsRes.data.map(hydrateBooking)
               : []
+          );
+          setClassSchedules(
+            Array.isArray(schedulesRes.data) ? schedulesRes.data : []
           );
         }
       } catch (err) {
@@ -207,6 +211,22 @@ export default function Rooms({
     }
   };
 
+  const handleSaveClassSchedules = async (targetRoomId, schedulesPayload) => {
+    setError("");
+    try {
+      const { data: saved } = await api.put(
+        `/class-schedules/${targetRoomId}`,
+        { schedules: schedulesPayload }
+      );
+      setClassSchedules((prev) => [
+        ...prev.filter((s) => s.roomId !== targetRoomId),
+        ...(Array.isArray(saved) ? saved : []),
+      ]);
+    } catch (err) {
+      setError(getErrorMessage(err, "Could not save class schedule."));
+    }
+  };
+
   const handleRemoveImage = async () => {
     if (!selectedRoom?.imageUrl || removingImage) return;
     setError("");
@@ -250,6 +270,9 @@ export default function Rooms({
             b.extendedProps?.roomId !== targetRoomId &&
             b.extendedProps?.room !== targetRoomName
         )
+      );
+      setClassSchedules((prev) =>
+        prev.filter((s) => s.roomId !== targetRoomId)
       );
       setSelectedRoomId(null);
     } catch (err) {
@@ -311,7 +334,8 @@ export default function Rooms({
           extraAdminSection={
             <ClassScheduleCard
               room={selectedRoom}
-              onSaveClassSchedule={onSaveClassSchedule}
+              classSchedules={classSchedules}
+              onSaveClassSchedules={handleSaveClassSchedules}
               onUploadScheduleFile={onUploadScheduleFile}
             />
           }

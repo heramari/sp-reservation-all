@@ -1,15 +1,18 @@
-# app/routes/routes_bookings.py
-from datetime import datetime, timezone
+# Top of app/routes/routes_bookings.py
+import re
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.db import bookings, equipment, rooms
+from app.db import bookings, class_schedules, equipment, rooms
 from app.deps import get_current_user
 from .utils import parse_object_id
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
+
+LOCAL_TZ = timezone(timedelta(hours=8))  # Asia/Manila (UTC+8, no DST)
 
 
 class ReservedEquipmentIn(BaseModel):
@@ -50,6 +53,19 @@ def _to_utc(dt: datetime) -> datetime:
 
 def _iso_utc(dt: datetime) -> str:
     return _to_utc(dt).isoformat().replace("+00:00", "Z")
+
+
+def _parse_clock_minutes(text: str) -> int | None:
+    """Converts '9:00 AM' or '13:30' to minutes after midnight."""
+    m = re.match(r"^(\d{1,2}):(\d{2})\s*(AM|PM)?$", text.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    hours = int(m.group(1))
+    minutes = int(m.group(2))
+    period = m.group(3)
+    if period:
+        hours = (hours % 12) + (12 if period.upper() == "PM" else 0)
+    return hours * 60 + minutes
 
 
 def booking_out(doc: dict) -> dict:
@@ -96,7 +112,7 @@ async def create_bookings(
     body: BatchBookingCreateIn,
     user: dict = Depends(get_current_user),
 ):
-    """Allows shared room usage while validating equipment availability & stock."""
+    """Allows shared room usage while validating class schedules and equipment stock."""
     if user.get("approvalStatus") != "approved":
         raise HTTPException(status_code=403, detail="Account not approved.")
 
@@ -112,7 +128,7 @@ async def create_bookings(
     for item in body.bookings:
         start_dt = _to_utc(item.startDateTime)
         end_dt = _to_utc(item.endDateTime)
-        date_label = start_dt.strftime("%b %d, %Y")
+        date_label = start_dt.astimezone(LOCAL_TZ).strftime("%b %d, %Y")
 
         # 1. Verify room exists & is open (multiple users may share the room)
         room_oid = parse_object_id(item.roomId, "Room")
@@ -125,7 +141,32 @@ async def create_bookings(
                 detail=f"{room_doc['roomName']} is currently {room_doc.get('status')}.",
             )
 
-        # 2. Check each requested equipment's status & available quantity
+        # 2. Verify no recurring weekly class schedule blocks this room at this day/time
+        local_start = start_dt.astimezone(LOCAL_TZ)
+        local_end = end_dt.astimezone(LOCAL_TZ)
+        js_day = (local_start.weekday() + 1) % 7  # 1=Mon .. 6=Sat, 0=Sun
+        req_start_min = local_start.hour * 60 + local_start.minute
+        req_end_min = local_end.hour * 60 + local_end.minute
+
+        room_classes = await class_schedules.find(
+            {"roomId": item.roomId, "daysOfWeek": js_day}
+        ).to_list(500)
+
+        for cls in room_classes:
+            cls_start = _parse_clock_minutes(cls.get("startTime", ""))
+            cls_end = _parse_clock_minutes(cls.get("endTime", ""))
+            if cls_start is not None and cls_end is not None:
+                if req_start_min < cls_end and req_end_min > cls_start:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"{room_doc['roomName']} has a scheduled class "
+                            f"({cls['className']}, {cls['startTime']} – {cls['endTime']}) "
+                            f"on {date_label}."
+                        ),
+                    )
+
+        # 3. Check each requested equipment's status & available quantity
         for req_eq in item.reservedEquipment:
             eq_oid = parse_object_id(req_eq.equipmentId, "Equipment")
             eq_doc = await equipment.find_one({"_id": eq_oid})

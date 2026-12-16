@@ -11,6 +11,7 @@ users = db["users"]
 rooms = db["rooms"]
 equipment = db["equipment"]
 bookings = db["bookings"]
+class_schedules = db["class_schedules"]
 
 
 async def create_indexes() -> None:

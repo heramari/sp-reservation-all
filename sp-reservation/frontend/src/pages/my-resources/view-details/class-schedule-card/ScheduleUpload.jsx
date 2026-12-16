@@ -1,11 +1,17 @@
+// ScheduleUpload.jsx
 import { useRef, useState } from "react";
 import { FOCUS_RING } from "../Styles";
 import { Icon, ICONS } from "./Icon";
+import api, { getErrorMessage } from "../../../../api/client";
 
-// The "Upload Schedule" tab: drop or browse for a picture of the schedule.
-export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
+export default function ScheduleUpload({
+  roomId,
+  onParsedBlocks,
+  onUploadScheduleFile,
+}) {
   const [file, setFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const fileInputRef = useRef(null);
 
@@ -28,12 +34,31 @@ export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
     chooseFile(event.dataTransfer.files?.[0]);
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!file || !onUploadScheduleFile) return;
+    if (!file || uploading) return;
 
-    onUploadScheduleFile({ roomId, imageFile: file });
-    setFile(null);
+    setUploading(true);
+    setUploadError("");
+
+    try {
+      const form = new FormData();
+      form.append("file", file);
+
+      const { data } = await api.post("/class-schedules/parse-image", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      onParsedBlocks?.(data.blocks || []);
+      onUploadScheduleFile?.({ roomId, imageFile: file });
+      setFile(null);
+    } catch (err) {
+      setUploadError(
+        getErrorMessage(err, "Could not read a schedule from that image.")
+      );
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -61,15 +86,18 @@ export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
           <span>Drag and drop your schedule image here, or</span>
           <button
             type="button"
+            disabled={uploading}
             onClick={() => fileInputRef.current.click()}
             className={
-              "min-h-9.5 cursor-pointer rounded-[10px] border border-[#00b95c] bg-[#00b95c] px-4 text-[13px] font-bold text-white hover:bg-[#00a651] " +
+              "min-h-9.5 cursor-pointer rounded-[10px] border border-[#00b95c] bg-[#00b95c] px-4 text-[13px] font-bold text-white hover:bg-[#00a651] disabled:opacity-50 " +
               FOCUS_RING
             }
           >
             Browse files
           </button>
-          <span className="text-xs text-[#5d6f66]">Image files only (JPG, PNG)</span>
+          <span className="text-xs text-[#5d6f66]">
+            Image files only (JPG, PNG, WEBP)
+          </span>
           <input
             ref={fileInputRef}
             type="file"
@@ -83,7 +111,10 @@ export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
         </div>
 
         {uploadError && (
-          <p role="alert" className="m-0 rounded-[10px] bg-[#fdecec] px-3.5 py-2.5 text-[13px] font-semibold text-[#a11d1d]">
+          <p
+            role="alert"
+            className="m-0 rounded-[10px] bg-[#fdecec] px-3.5 py-2.5 text-[13px] font-semibold text-[#a11d1d]"
+          >
             {uploadError}
           </p>
         )}
@@ -93,9 +124,10 @@ export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
             <span>{file.name}</span>
             <button
               type="button"
+              disabled={uploading}
               onClick={() => setFile(null)}
               className={
-                "min-h-9.5 cursor-pointer rounded-[10px] border border-[#cbd8d1] bg-white px-4 text-[13px] font-bold text-[#13231c] " +
+                "min-h-9.5 cursor-pointer rounded-[10px] border border-[#cbd8d1] bg-white px-4 text-[13px] font-bold text-[#13231c] disabled:opacity-50 " +
                 FOCUS_RING
               }
             >
@@ -106,13 +138,13 @@ export default function ScheduleUpload({ roomId, onUploadScheduleFile }) {
 
         <button
           type="submit"
-          disabled={!file}
+          disabled={!file || uploading}
           className={
             "min-h-13 w-full cursor-pointer rounded-xl border-0 bg-[#00b95c] px-5 text-sm font-bold text-white hover:bg-[#00a651] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#00b95c] " +
             FOCUS_RING
           }
         >
-          Upload Schedule
+          {uploading ? "Reading schedule..." : "Upload Schedule"}
         </button>
       </div>
     </form>
