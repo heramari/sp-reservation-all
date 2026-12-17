@@ -1,5 +1,6 @@
 // Equipment.jsx
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import EquipmentHeader from "../page-headers/EquipmentHeader";
 import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
@@ -75,6 +76,9 @@ export default function Equipment({
   onBookEquipment = (item, date) =>
     console.log("Book equipment:", item.equipmentName, date),
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [equipmentList, setEquipmentList] = useState([]);
   const [liveBookings, setLiveBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -112,6 +116,21 @@ export default function Equipment({
       ignore = true;
     };
   }, [initialBookings]);
+
+  // Open ResourceDetailsView automatically when navigated from Overview search
+  useEffect(() => {
+    const incomingId = location.state?.selectedId;
+    if (!incomingId || equipmentList.length === 0) return;
+
+    const match = equipmentList.find(
+      (eq) => eq.equipmentId === incomingId || eq.id === incomingId
+    );
+    if (match) {
+      setSelectedId(match.equipmentId);
+      // Clear route state so pressing Back or refreshing doesn't force it open again
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, equipmentList, navigate]);
 
   const selectedEquipment = equipmentList.find(
     (eq) => eq.equipmentId === selectedId
@@ -197,19 +216,19 @@ export default function Equipment({
   };
 
   const handleStatusChange = async (newStatus) => {
-      await handleUpdateEquipment({ status: newStatus });
+    await handleUpdateEquipment({ status: newStatus });
 
-      if (newStatus !== "available" && !initialBookings) {
-        try {
-          const { data } = await api.get("/bookings");
-          setLiveBookings(
-            Array.isArray(data) ? data.map(hydrateBooking) : []
-          );
-        } catch {
-          // Non-blocking: calendar will still refresh on next navigation
-        }
+    if (newStatus !== "available" && !initialBookings) {
+      try {
+        const { data } = await api.get("/bookings");
+        setLiveBookings(
+          Array.isArray(data) ? data.map(hydrateBooking) : []
+        );
+      } catch {
+        // Non-blocking: calendar will still refresh on next navigation
       }
-    };
+    }
+  };
 
   const handleRemoveImage = async () => {
     if (!selectedEquipment?.imageUrl || removingImage) return;

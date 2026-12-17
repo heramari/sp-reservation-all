@@ -12,7 +12,7 @@ export default function Highlights({ values }) {
   const rows = [
     { label: "Total bookings", value: total },
     { label: "Busiest day", value: peak >= 0 ? `${DAYS[peak]} (${max})` : "—" },
-    { label: "Daily average", value: average },
+    // { label: "Daily average", value: average },
   ];
 
   return (

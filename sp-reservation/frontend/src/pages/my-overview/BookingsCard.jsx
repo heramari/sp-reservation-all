@@ -10,9 +10,9 @@ const SELECT_ARROW = {
 
 // The chart card. The page owns `range` (it decides which numbers to show);
 // this card just shows the dropdown and calls onRangeChange(rangeId).
-export default function BookingsCard({ values, range, onRangeChange }) {
+export default function BookingsCard({ values, range, onRangeChange, className = "" }) {
   return (
-    <section className={`${CARD} p-5.5`}>
+    <section className={`${CARD} flex h-full flex-col p-5.5 ${className}`}>
       <div className="mb-2.5 flex items-start justify-between gap-3">
         <div>
           <h2 className="m-0 text-[16px] font-bold text-[#0b6b36]">Weekly Bookings</h2>
@@ -37,7 +37,9 @@ export default function BookingsCard({ values, range, onRangeChange }) {
         </select>
       </div>
 
-      <BookingsChart values={values} />
+      <div className="flex flex-1 flex-col justify-center">
+        <BookingsChart values={values} />
+      </div>
     </section>
   );
 }

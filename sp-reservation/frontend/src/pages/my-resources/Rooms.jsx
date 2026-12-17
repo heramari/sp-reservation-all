@@ -1,5 +1,6 @@
 // Rooms.jsx
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import RoomsHeader from "../page-headers/RoomsHeader";
 import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
@@ -69,6 +70,9 @@ export default function Rooms({
   onBookRoom = (room, date) => console.log("Book room:", room.roomName, date),
   onUploadScheduleFile,
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [rooms, setRooms] = useState([]);
   const [liveBookings, setLiveBookings] = useState([]);
   const [classSchedules, setClassSchedules] = useState([]);
@@ -111,6 +115,21 @@ export default function Rooms({
       ignore = true;
     };
   }, [initialBookings]);
+
+  // Open ResourceDetailsView automatically when navigated from Overview search
+  useEffect(() => {
+    const incomingId = location.state?.selectedId;
+    if (!incomingId || rooms.length === 0) return;
+
+    const match = rooms.find(
+      (r) => r.roomId === incomingId || r.id === incomingId
+    );
+    if (match) {
+      setSelectedRoomId(match.roomId);
+      // Clear route state so pressing Back or refreshing doesn't force it open again
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, rooms, navigate]);
 
   const selectedRoom = rooms.find((r) => r.roomId === selectedRoomId);
 

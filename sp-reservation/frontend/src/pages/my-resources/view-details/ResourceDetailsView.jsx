@@ -1,3 +1,5 @@
+//ResourceDetailsView.jsx
+
 import { FOCUS_RING } from "./Styles";
 import ResourceOverviewCard from "./ResourceOverviewCard";
 import ResourceAvailabilityCard from "./ResourceAvailabilityCard";
