@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import settings
 from .db import users
 from .deps import get_signed_in_user
+from .emails import send_new_registration_email
 from .google_oauth import GoogleAuthError, exchange_code, verify_id_token
 from .security import COOKIE_NAME, create_session_token
 
@@ -128,9 +129,10 @@ async def google_login(body: GoogleLoginIn, response: Response):
 @router.post("/complete-profile")
 async def complete_profile(
     body: CompleteProfileIn,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(get_signed_in_user),
 ):
-    """Saves personal/academic info from onboarding and moves the user to 'pending' approval."""
+    """Saves personal/academic info from onboarding, moves the user to 'pending', and emails all admins."""
     if user.get("approvalStatus") == "approved":
         raise HTTPException(status_code=400, detail="Your account is already approved.")
 
@@ -141,6 +143,28 @@ async def complete_profile(
     }
     await users.update_one({"_id": user["_id"]}, {"$set": updates})
     user.update(updates)
+
+    # Gather all admin email addresses
+    admin_docs = await users.find(
+        {"role": "admin", "email": {"$exists": True, "$ne": ""}},
+        {"email": 1},
+    ).to_list(100)
+    admin_emails = [doc["email"] for doc in admin_docs if doc.get("email")]
+
+    # Build display name for the email
+    middle = f" {body.middleInitial.strip()}." if body.middleInitial.strip() else ""
+    full_name = f"{body.firstName.strip()}{middle} {body.lastName.strip()}"
+
+    background_tasks.add_task(
+        send_new_registration_email,
+        admin_emails=admin_emails,
+        user_name=full_name,
+        user_email=user["email"],
+        classification=body.userClassification,
+        degree_program=body.degreeProgram or "",
+        avatar_url=user.get("profilePicture") or "",
+    )
+
     return public_user(user)
 
 

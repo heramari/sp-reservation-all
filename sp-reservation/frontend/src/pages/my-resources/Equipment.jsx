@@ -1,6 +1,6 @@
 // Equipment.jsx
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import EquipmentHeader from "../page-headers/EquipmentHeader";
 import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
@@ -78,12 +78,12 @@ export default function Equipment({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { equipmentId: selectedId } = useParams();
 
   const [equipmentList, setEquipmentList] = useState([]);
   const [liveBookings, setLiveBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [removingImage, setRemovingImage] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -126,11 +126,9 @@ export default function Equipment({
       (eq) => eq.equipmentId === incomingId || eq.id === incomingId
     );
     if (match) {
-      setSelectedId(match.equipmentId);
-      // Clear route state so pressing Back or refreshing doesn't force it open again
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(`/equipment/${match.equipmentId}`, { replace: true, state: {} });
     }
-  }, [location.state, location.pathname, equipmentList, navigate]);
+  }, [location.state, equipmentList, navigate]);
 
   const selectedEquipment = equipmentList.find(
     (eq) => eq.equipmentId === selectedId
@@ -215,8 +213,8 @@ export default function Equipment({
     }
   };
 
-  const handleStatusChange = async (newStatus) => {
-    await handleUpdateEquipment({ status: newStatus });
+  const handleStatusChange = async (newStatus, notifyUsers = true) => {
+    await handleUpdateEquipment({ status: newStatus, notifyUsers });
 
     if (newStatus !== "available" && !initialBookings) {
       try {
@@ -257,16 +255,18 @@ export default function Equipment({
     }
   };
 
-  const handleDeleteEquipment = async () => {
+  const handleDeleteEquipment = async (notifyUsers = true) => {
     if (!selectedEquipment) return;
     setError("");
     try {
-      await api.delete(`/equipment/${selectedEquipment.equipmentId}`);
+      await api.delete(`/equipment/${selectedEquipment.equipmentId}`, {
+        params: { notifyUsers },
+      });
 
       setEquipmentList((prev) =>
         prev.filter((eq) => eq.equipmentId !== selectedEquipment.equipmentId)
       );
-      setSelectedId(null);
+      navigate("/equipment", { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, "Could not delete equipment."));
     }
@@ -286,7 +286,7 @@ export default function Equipment({
 
         <ResourceDetailsView
           backLabel="Back to Equipment"
-          onBack={() => setSelectedId(null)}
+          onBack={() => navigate("/equipment")}
           role={role}
           name={selectedEquipment.equipmentName}
           description={selectedEquipment.description}
@@ -368,7 +368,7 @@ export default function Equipment({
             { icon: "box", text: `Qty: ${item.totalQuantity}` },
           ],
         })}
-        onViewDetails={(item) => setSelectedId(item.equipmentId)}
+        onViewDetails={(item) => navigate(`/equipment/${item.equipmentId}`)}
         onAdd={() => setIsAddOpen(true)}
       />
 

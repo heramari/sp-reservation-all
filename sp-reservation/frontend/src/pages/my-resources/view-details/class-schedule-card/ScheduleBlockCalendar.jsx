@@ -87,6 +87,7 @@ function BlockNameInput({ initial, onCommit }) {
       aria-label="Course name for this block"
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={(event) => {
+        event.stopPropagation();
         if (event.key === "Enter") {
           event.preventDefault();
           finish(value);
@@ -96,6 +97,7 @@ function BlockNameInput({ initial, onCommit }) {
           finish("");
         }
       }}
+      onKeyUp={stop}
       onBlur={handleBlur}
       onPointerDown={stop}
       onMouseDown={stop}
@@ -154,7 +156,7 @@ export default function ScheduleBlockCalendar({
   return (
     <div className="overflow-hidden rounded-2xl border border-[#dfe7e3] bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#e8f7ef] px-4 py-3 text-[13px] font-semibold text-[#13231c]">
-        <span>Drag on a day to add a class block, then type its name</span>
+        <span>Drag on a day to add a class block, then type its name. Press Enter when done.</span>
         <span
           className="rounded-full bg-[#00b95c] px-3 py-1 text-xs text-white"
           aria-live="polite"
@@ -219,11 +221,6 @@ export default function ScheduleBlockCalendar({
           />
         </div>
       </div>
-
-      <p className="m-0 border-t border-[#dfe7e3] px-4 py-2.5 text-xs text-[#5d6f66]">
-        Click a block to rename it. Times: {formatTime(DAY_START)} to{" "}
-        {formatTime(DAY_END)}.
-      </p>
     </div>
   );
 }

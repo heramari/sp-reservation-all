@@ -3,7 +3,6 @@ import { FOCUS_RING } from "./Styles";
 const TABS = [
   { id: "pending", label: "Pending" },
   { id: "approved", label: "Approved" },
-  { id: "disapproved", label: "Disapproved" },
 ];
 
 function SearchIcon({ className }) {

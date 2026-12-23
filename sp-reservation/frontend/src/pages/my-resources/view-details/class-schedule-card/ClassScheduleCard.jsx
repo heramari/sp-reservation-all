@@ -1,9 +1,11 @@
 // ClassScheduleCard.jsx
 import { useMemo, useRef, useState } from "react";
+import api, { getErrorMessage } from "../../../../api/client";
 import { CARD, FOCUS_RING } from "../Styles";
 import { Icon, ICONS } from "./Icon";
 import ScheduleBlockCalendar from "./ScheduleBlockCalendar";
 import ScheduleBlockTable from "./ScheduleBlockTable";
+import ScheduleConflictModal from "./ScheduleConflictModal";
 import ScheduleUpload from "./ScheduleUpload";
 import { expandSchedules, groupBlocks, signature } from "./ScheduleUtils";
 
@@ -18,6 +20,7 @@ export default function ClassScheduleCard({
   onSaveClassSchedules,
   onSaveClassSchedule,
   onClearClassSchedules,
+  onSchedulesApplied,
   onUploadScheduleFile,
 }) {
   const [activeTab, setActiveTab] = useState("form");
@@ -27,7 +30,9 @@ export default function ClassScheduleCard({
   const savedBlocks = useMemo(
     () =>
       expandSchedules(
-        (classSchedules ?? localSchedules).filter((item) => item.roomId === room?.roomId)
+        (classSchedules ?? localSchedules).filter(
+          (item) => item.roomId === room?.roomId
+        )
       ),
     [classSchedules, localSchedules, room?.roomId]
   );
@@ -36,6 +41,13 @@ export default function ClassScheduleCard({
   const [baseline, setBaseline] = useState(savedBlocks);
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState("");
+
+  // Conflict preview modal state
+  const [checkingConflicts, setCheckingConflicts] = useState(false);
+  const [applyingSave, setApplyingSave] = useState(false);
+  const [conflicts, setConflicts] = useState([]);
+  const [pendingSchedules, setPendingSchedules] = useState(null);
+
   const nextId = useRef(0);
 
   const dirty = signature(blocks) !== signature(baseline);
@@ -43,10 +55,14 @@ export default function ClassScheduleCard({
   const canSave =
     isLocal ||
     Boolean(onSaveClassSchedules) ||
-    Boolean(onSaveClassSchedule && onClearClassSchedules);
+    Boolean(onSaveClassSchedule && onClearClassSchedules) ||
+    Boolean(onSchedulesApplied);
 
   const canClearAll =
-    isLocal || Boolean(onSaveClassSchedules) || Boolean(onClearClassSchedules);
+    isLocal ||
+    Boolean(onSaveClassSchedules) ||
+    Boolean(onClearClassSchedules) ||
+    Boolean(onSchedulesApplied);
 
   const savedKey = signature(savedBlocks);
   const [synced, setSynced] = useState({ roomId: room?.roomId, savedKey });
@@ -58,12 +74,17 @@ export default function ClassScheduleCard({
       setBaseline(savedBlocks);
       setEditingId(null);
       setError("");
+      setConflicts([]);
+      setPendingSchedules(null);
     }
   }
 
   const handleSelectRange = ({ day, start, end }) => {
     const id = `new-${nextId.current++}`;
-    setBlocks((previous) => [...previous, { id, name: "", day, start, end, isNew: true }]);
+    setBlocks((previous) => [
+      ...previous,
+      { id, name: "", day, start, end, isNew: true },
+    ]);
     setEditingId(id);
     setError("");
   };
@@ -130,7 +151,45 @@ export default function ClassScheduleCard({
     setError("");
   };
 
-  const handleSave = () => {
+  const finalizeLocalSavedState = () => {
+    const saved = blocks.map((block) => ({ ...block, isNew: false }));
+    setBlocks(saved);
+    setBaseline(saved);
+    setEditingId(null);
+    setError("");
+    setConflicts([]);
+    setPendingSchedules(null);
+  };
+
+  const applyScheduleChanges = async (schedules, cancelBookingIds, sendEmail) => {
+    setApplyingSave(true);
+    setError("");
+    try {
+      const { data } = await api.put("/class-schedules/apply", {
+        roomId: room.roomId,
+        schedules,
+        cancelBookingIds,
+        sendEmail,
+      });
+
+      const savedSchedules = data?.schedules ?? schedules;
+      const cancelledCount = data?.cancelledCount ?? 0;
+
+      if (onSchedulesApplied) {
+        onSchedulesApplied(room.roomId, savedSchedules, cancelledCount);
+      } else if (onSaveClassSchedules) {
+        onSaveClassSchedules(room.roomId, savedSchedules, cancelledCount);
+      }
+
+      finalizeLocalSavedState();
+    } catch (err) {
+      setError(getErrorMessage(err, "Could not save class schedule."));
+    } finally {
+      setApplyingSave(false);
+    }
+  };
+
+  const handleSave = async () => {
     if (blocks.some((block) => !block.name.trim())) {
       setError("Give every block a course name before saving.");
       return;
@@ -143,97 +202,136 @@ export default function ClassScheduleCard({
 
     const schedules = groupBlocks(blocks, room.roomId);
 
-    if (onSaveClassSchedules) {
-      onSaveClassSchedules(room.roomId, schedules);
-    } else if (onSaveClassSchedule && onClearClassSchedules) {
-      onClearClassSchedules(room.roomId);
-      schedules.forEach((schedule) => onSaveClassSchedule(schedule));
-    }
-
+    // Local-only mode skips backend conflict check
     if (isLocal) {
       setLocalSchedules((previous) => [
         ...previous.filter((item) => item.roomId !== room.roomId),
         ...schedules,
       ]);
+      finalizeLocalSavedState();
+      return;
     }
 
-    const saved = blocks.map((block) => ({ ...block, isNew: false }));
-    setBlocks(saved);
-    setBaseline(saved);
-    setEditingId(null);
+    setCheckingConflicts(true);
     setError("");
+    try {
+      const { data: foundConflicts } = await api.post(
+        "/class-schedules/preview-conflicts",
+        {
+          roomId: room.roomId,
+          schedules,
+        }
+      );
+
+      if (Array.isArray(foundConflicts) && foundConflicts.length > 0) {
+        setPendingSchedules(schedules);
+        setConflicts(foundConflicts);
+      } else {
+        await applyScheduleChanges(schedules, [], false);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Could not check for booking conflicts."));
+    } finally {
+      setCheckingConflicts(false);
+    }
+  };
+
+  const handleConfirmConflicts = async (sendEmail) => {
+    if (!pendingSchedules) return;
+    await applyScheduleChanges(
+      pendingSchedules,
+      conflicts.map((c) => c.bookingId),
+      sendEmail
+    );
+  };
+
+  const handleCancelConflicts = () => {
+    if (applyingSave) return;
+    setConflicts([]);
+    setPendingSchedules(null);
   };
 
   return (
-    <section className={`${CARD} overflow-hidden`}>
-      <div className="border-b border-[#dfe7e3] bg-white px-6 py-5">
-        <h3 className="m-0 text-xl font-bold text-[#13231c]">
-          Admin Class Schedule &amp; Blocked Hours
-        </h3>
-        <p className="mb-4 mt-1.5 text-sm text-[#5d6f66]">
-          Block class hours so students cannot book{" "}
-          <strong>{room?.roomName || "this room"}</strong> during them.
-        </p>
+    <>
+      <section className={`${CARD} overflow-x-clip`}>
+        <div className="border-b border-[#dfe7e3] bg-white px-6 py-5">
+          <h3 className="m-0 text-xl font-bold text-[#13231c]">
+            Admin Class Schedule &amp; Blocked Hours
+          </h3>
+          <p className="mb-4 mt-1.5 text-sm text-[#5d6f66]">
+            Block class hours so students cannot book{" "}
+            <strong>{room?.roomName || "this room"}</strong> during them.
+          </p>
 
-        <div
-          className="flex w-fit max-w-full flex-wrap gap-1.5 rounded-[14px] border border-[#dfe7e3] bg-[#f1f5f3] p-1.5"
-          aria-label="Schedule entry method"
-        >
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={
-                "inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] border-0 px-5 text-sm font-semibold transition-colors " +
-                FOCUS_RING +
-                (activeTab === tab.id
-                  ? " bg-[#00b95c] text-white shadow-[0_1px_4px_rgba(0,0,0,0.14)]"
-                  : " bg-transparent text-[#5d6f66] hover:bg-[#e5ece8]")
-              }
-            >
-              <Icon path={tab.icon} />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {activeTab === "form" ? (
-        <div className="flex flex-wrap items-start gap-6 p-6">
-          <div className="min-w-[min(100%,440px)] flex-[1.6_1_0]">
-            <ScheduleBlockCalendar
-              blocks={blocks}
-              editingId={editingId}
-              onSelectRange={handleSelectRange}
-              onStartEdit={setEditingId}
-              onCommitName={handleCommitName}
-            />
-          </div>
-
-          <div className="min-w-[min(100%,300px)] flex-1">
-            <ScheduleBlockTable
-              blocks={blocks}
-              editingId={editingId}
-              dirty={dirty}
-              error={error}
-              canClearAll={canClearAll}
-              onRename={setEditingId}
-              onRemove={handleRemove}
-              onSave={handleSave}
-              onDiscard={handleDiscard}
-              onClearAllSaved={handleClearAllSaved}
-            />
+          <div
+            className="flex w-fit max-w-full flex-wrap gap-1.5 rounded-[14px] border border-[#dfe7e3] bg-[#f1f5f3] p-1.5"
+            aria-label="Schedule entry method"
+          >
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={
+                  "inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] border-0 px-5 text-sm font-semibold transition-colors " +
+                  FOCUS_RING +
+                  (activeTab === tab.id
+                    ? " bg-[#00b95c] text-white shadow-[0_1px_4px_rgba(0,0,0,0.14)]"
+                    : " bg-transparent text-[#5d6f66] hover:bg-[#e5ece8]")
+                }
+              >
+                <Icon path={tab.icon} />
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
-      ) : (
-        <ScheduleUpload
-          roomId={room?.roomId}
-          onParsedBlocks={handleParsedBlocks}
-          onUploadScheduleFile={onUploadScheduleFile}
-        />
-      )}
-    </section>
+
+        {activeTab === "form" ? (
+          <div className="flex flex-wrap items-start gap-6 p-6">
+            <div className="min-w-0 flex-[1.6_1_440px]">
+              <ScheduleBlockCalendar
+                blocks={blocks}
+                editingId={editingId}
+                onSelectRange={handleSelectRange}
+                onStartEdit={setEditingId}
+                onCommitName={handleCommitName}
+              />
+            </div>
+
+            <div className="min-w-0 flex-1 basis-75">
+              <ScheduleBlockTable
+                blocks={blocks}
+                editingId={editingId}
+                dirty={dirty}
+                error={error}
+                canClearAll={canClearAll}
+                saving={checkingConflicts || applyingSave}
+                onRename={setEditingId}
+                onRemove={handleRemove}
+                onSave={handleSave}
+                onDiscard={handleDiscard}
+                onClearAllSaved={handleClearAllSaved}
+              />
+            </div>
+          </div>
+        ) : (
+          <ScheduleUpload
+            roomId={room?.roomId}
+            onParsedBlocks={handleParsedBlocks}
+            onUploadScheduleFile={onUploadScheduleFile}
+          />
+        )}
+      </section>
+
+      <ScheduleConflictModal
+        roomName={room?.roomName}
+        conflicts={conflicts}
+        isSaving={applyingSave}
+        onCancel={handleCancelConflicts}
+        onConfirm={handleConfirmConflicts}
+      />
+    </>
   );
 }

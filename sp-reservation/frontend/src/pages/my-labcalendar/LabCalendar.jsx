@@ -8,6 +8,12 @@ import BookingsList from "./BookingsList";
 import BookingFormView from "./date-pick/BookingFormView";
 import api, { getErrorMessage } from "../../api/client";
 
+const STORAGE_KEYS = {
+  dates: "booking_selectedDates",
+  equipment: "booking_prefillEquipment",
+  roomId: "booking_prefillRoomId",
+};
+
 const equipmentNamesOf = (event) =>
   event.extendedProps?.equipmentNames ?? [event.extendedProps?.equipment];
 
@@ -17,6 +23,32 @@ function hydrateEvent(ev) {
     start: ev.start instanceof Date ? ev.start : new Date(ev.start),
     end: ev.end instanceof Date ? ev.end : new Date(ev.end),
   };
+}
+
+function readStoredDates() {
+  try {
+    const saved = sessionStorage.getItem(STORAGE_KEYS.dates);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed.map((d) => new Date(d)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readStoredJson(key) {
+  try {
+    const saved = sessionStorage.getItem(key);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearBookingStorage() {
+  sessionStorage.removeItem(STORAGE_KEYS.dates);
+  sessionStorage.removeItem(STORAGE_KEYS.equipment);
+  sessionStorage.removeItem(STORAGE_KEYS.roomId);
 }
 
 export default function LabCalendar({
@@ -35,25 +67,65 @@ export default function LabCalendar({
   const [error, setError] = useState("");
   const [selectedDates, setSelectedDates] = useState(() => {
     const prefillDate = location.state?.prefillDate;
-    return prefillDate ? [new Date(prefillDate)] : [];
+    if (prefillDate) return [new Date(prefillDate)];
+    return readStoredDates();
   });
   const [prefillEquipment, setPrefillEquipment] = useState(
-    () => location.state?.prefillEquipment || null
+    () =>
+      location.state?.prefillEquipment || readStoredJson(STORAGE_KEYS.equipment)
   );
   const [prefillRoomId, setPrefillRoomId] = useState(
-    () => location.state?.prefillRoomId || ""
+    () =>
+      location.state?.prefillRoomId ||
+      sessionStorage.getItem(STORAGE_KEYS.roomId) ||
+      ""
   );
   const [visibleMonth, setVisibleMonth] = useState(undefined);
   const [equipmentFilter, setEquipmentFilter] = useState("all");
   const [roomFilter, setRoomFilter] = useState("all");
 
   const isAdmin = user?.role === "admin";
+  const isBookingRoute = location.pathname.endsWith("/booking-details");
 
+  // Handle prefill navigation from Equipment / Rooms "Book Now"
   useEffect(() => {
-    if (location.state) {
+    if (location.state?.prefillDate) {
+      const nextDates = [new Date(location.state.prefillDate)];
+      sessionStorage.setItem(
+        STORAGE_KEYS.dates,
+        JSON.stringify(nextDates.map((d) => d.toISOString()))
+      );
+
+      if (location.state.prefillEquipment) {
+        sessionStorage.setItem(
+          STORAGE_KEYS.equipment,
+          JSON.stringify(location.state.prefillEquipment)
+        );
+      } else {
+        sessionStorage.removeItem(STORAGE_KEYS.equipment);
+      }
+
+      if (location.state.prefillRoomId) {
+        sessionStorage.setItem(
+          STORAGE_KEYS.roomId,
+          location.state.prefillRoomId
+        );
+      } else {
+        sessionStorage.removeItem(STORAGE_KEYS.roomId);
+      }
+
+      navigate("/calendar/booking-details", { replace: true, state: null });
+    } else if (location.state) {
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.pathname, location.state, navigate]);
+
+  // Redirect back to /calendar only if someone visits /booking-details directly with no saved dates
+  useEffect(() => {
+    if (isBookingRoute && selectedDates.length === 0) {
+      navigate("/calendar", { replace: true });
+    }
+  }, [isBookingRoute, selectedDates.length, navigate]);
 
   useEffect(() => {
     let ignore = false;
@@ -116,10 +188,25 @@ export default function LabCalendar({
     [rooms]
   );
 
+  const handleOpenBooking = (dates) => {
+    setSelectedDates(dates);
+    setPrefillEquipment(null);
+    setPrefillRoomId("");
+    sessionStorage.setItem(
+      STORAGE_KEYS.dates,
+      JSON.stringify(dates.map((d) => d.toISOString()))
+    );
+    sessionStorage.removeItem(STORAGE_KEYS.equipment);
+    sessionStorage.removeItem(STORAGE_KEYS.roomId);
+    navigate("/calendar/booking-details");
+  };
+
   const handleCloseBookingForm = () => {
     setSelectedDates([]);
     setPrefillEquipment(null);
     setPrefillRoomId("");
+    clearBookingStorage();
+    navigate("/calendar", { replace: true });
   };
 
   const handleAddBookings = async (bookingsPayload) => {
@@ -138,7 +225,11 @@ export default function LabCalendar({
     }
   };
 
-  const handleDeleteBooking = async (bookingToDelete) => {
+  const handleDeleteBooking = async (
+    bookingToDelete,
+    reason = "",
+    sendEmail = true
+  ) => {
     const isOwner = bookingToDelete?.extendedProps?.userId === currentUserId;
     if (!isAdmin && !isOwner) return;
 
@@ -147,16 +238,21 @@ export default function LabCalendar({
     setEvents((prev) => prev.filter((ev) => ev.id !== bookingToDelete.id));
 
     try {
-      await api.delete(`/bookings/${bookingToDelete.id}`);
+      const params = { sendEmail };
+      if (reason.trim()) {
+        params.reason = reason.trim();
+      }
+      await api.delete(`/bookings/${bookingToDelete.id}`, { params });
     } catch (err) {
       setEvents(previous);
       setError(getErrorMessage(err, "Failed to delete booking."));
     }
   };
 
-  if (selectedDates.length > 0) {
+  if (isBookingRoute && selectedDates.length > 0) {
     return (
       <BookingFormView
+        role={user?.role}
         dates={selectedDates}
         events={events}
         roomOptions={bookableRooms}
@@ -202,7 +298,7 @@ export default function LabCalendar({
             events={visibleEvents}
             currentUserId={currentUserId}
             isAdmin={isAdmin}
-            onOpenBooking={setSelectedDates}
+            onOpenBooking={handleOpenBooking}
             onDeleteBooking={handleDeleteBooking}
             initialDate={visibleMonth}
             onMonthChange={setVisibleMonth}

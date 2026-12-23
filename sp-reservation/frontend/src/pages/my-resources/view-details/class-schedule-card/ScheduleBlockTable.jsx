@@ -106,25 +106,19 @@ export default function ScheduleBlockTable({
         </p>
       )}
 
-      {/* Primary Save Button */}
-      <button
-        type="button"
-        disabled={!dirty || hasUnnamed || Boolean(editingId)}
-        onClick={onSave}
-        className="mt-4 min-h-11 w-full cursor-pointer rounded-xl border-0 bg-[#00b95c] px-4 text-[13px] font-bold text-white transition-colors hover:bg-[#00a651] disabled:cursor-not-allowed disabled:opacity-45"
-      >
-        Save schedule
-      </button>
-
-      {/* Footer Actions: Unsaved vs. All Saved */}
-      <div className="mt-3 text-center">
+      {/* Primary Action Slot: Save schedule -> Clear entire schedule after saving */}
+      <div className="mt-4">
         {dirty ? (
           <button
             type="button"
-            onClick={onDiscard}
-            className="cursor-pointer border-0 bg-transparent text-[12px] font-semibold text-[#13231c] hover:underline"
+            disabled={hasUnnamed || Boolean(editingId)}
+            onClick={() => {
+              setConfirmingClearAll(false);
+              onSave?.();
+            }}
+            className="min-h-11 w-full cursor-pointer rounded-xl border-0 bg-[#00b95c] px-4 text-[13px] font-bold text-white transition-colors hover:bg-[#00a651] disabled:cursor-not-allowed disabled:opacity-45"
           >
-            Remove ALL changes
+            Save schedule
           </button>
         ) : confirmingClearAll ? (
           <div
@@ -152,21 +146,40 @@ export default function ScheduleBlockTable({
               </button>
             </div>
           </div>
+        ) : hasBlocks && canClearAll ? (
+          <button
+            type="button"
+            onClick={() => setConfirmingClearAll(true)}
+            className="min-h-11 w-full cursor-pointer rounded-xl border border-[#f0b8b8] bg-[#fdecec] px-4 text-[13px] font-bold text-[#b42323] transition-colors hover:bg-[#fbd5d5]"
+          >
+            Clear entire schedule
+          </button>
         ) : (
-          <div className="flex flex-col items-center gap-1">
-            <span className="text-[12px] text-[#5d6f66]">
-              All changes saved
-            </span>
-            {hasBlocks && canClearAll && (
-              <button
-                type="button"
-                onClick={() => setConfirmingClearAll(true)}
-                className="cursor-pointer border-0 bg-transparent text-[12px] font-semibold text-[#b42323] hover:underline"
-              >
-                Clear entire schedule
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            disabled
+            className="min-h-11 w-full cursor-not-allowed rounded-xl border-0 bg-[#00b95c] px-4 text-[13px] font-bold text-white opacity-45"
+          >
+            Save schedule
+          </button>
+        )}
+      </div>
+
+      {/* Secondary Status / Discard */}
+      <div className="mt-3 text-center">
+        {dirty ? (
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmingClearAll(false);
+              onDiscard?.();
+            }}
+            className="cursor-pointer border-0 bg-transparent text-[12px] font-semibold text-[#13231c] hover:underline"
+          >
+            Remove ALL changes
+          </button>
+        ) : (
+          <span className="text-[12px] text-[#5d6f66]">All changes saved</span>
         )}
       </div>
     </aside>

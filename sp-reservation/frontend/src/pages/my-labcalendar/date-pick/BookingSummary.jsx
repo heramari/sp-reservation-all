@@ -1,5 +1,5 @@
 import { CARD, FOCUS_RING } from "../Styles";
-import { formatHour, formatLongDate } from "./Utils";
+import { formatLongDate } from "./Utils";
 
 function SummaryRow({ label, children }) {
   return (
@@ -12,19 +12,65 @@ function SummaryRow({ label, children }) {
   );
 }
 
+function formatMinutes(totalMinutes) {
+  if (typeof totalMinutes !== "number" || Number.isNaN(totalMinutes)) {
+    return "";
+  }
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const hour24 = Math.floor(normalized / 60);
+  const mins = normalized % 60;
+  const period = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${String(mins).padStart(2, "0")} ${period}`;
+}
+
+function formatDuration(startMinutes, endMinutes) {
+  const diff = endMinutes - startMinutes;
+  if (diff <= 0) return "";
+  if (diff === 30) return "30 mins";
+  const hours = diff / 60;
+  return Number.isInteger(hours)
+    ? `${hours} ${hours === 1 ? "hour" : "hours"}`
+    : `${hours} hours`;
+}
+
 export default function BookingSummary({
   dates,
   activity,
   roomName,
   startHour,
   endHour,
+  startMinutes: startMinutesProp,
+  endMinutes: endMinutesProp,
   selectedEquipment,
   purpose,
   error,
+  submitting = false,
   onCancel,
 }) {
-  const hasTimeSelection = startHour !== null && endHour !== null;
+  const resolvedStartMinutes =
+    typeof startMinutesProp === "number" && !Number.isNaN(startMinutesProp)
+      ? startMinutesProp
+      : typeof startHour === "number" && !Number.isNaN(startHour)
+        ? startHour * 60
+        : null;
+
+  const resolvedEndMinutes =
+    typeof endMinutesProp === "number" && !Number.isNaN(endMinutesProp)
+      ? endMinutesProp
+      : typeof endHour === "number" && !Number.isNaN(endHour)
+        ? endHour * 60
+        : null;
+
+  const hasTimeSelection =
+    resolvedStartMinutes !== null &&
+    resolvedEndMinutes !== null &&
+    resolvedEndMinutes > resolvedStartMinutes;
+
   const hasManyDates = dates.length > 1;
+  const durationLabel = hasTimeSelection
+    ? formatDuration(resolvedStartMinutes, resolvedEndMinutes)
+    : "";
 
   return (
     <aside
@@ -60,11 +106,13 @@ export default function BookingSummary({
         <SummaryRow label={hasManyDates ? "Time (each day)" : "Time"}>
           {hasTimeSelection ? (
             <>
-              {formatHour(startHour)} – {formatHour(endHour)}
-              <span className="mt-1 block text-xs font-normal text-slate-600">
-                {endHour - startHour}{" "}
-                {endHour - startHour === 1 ? "hour" : "hours"}
-              </span>
+              {formatMinutes(resolvedStartMinutes)} –{" "}
+              {formatMinutes(resolvedEndMinutes)}
+              {durationLabel && (
+                <span className="mt-1 block text-xs font-normal text-slate-600">
+                  {durationLabel}
+                </span>
+              )}
             </>
           ) : (
             <span className="font-normal text-slate-500">Select a time</span>
@@ -113,23 +161,29 @@ export default function BookingSummary({
 
       <button
         type="submit"
+        disabled={submitting}
         className={
           "mt-5 min-h-11 w-full cursor-pointer rounded-lg border-0 " +
           "bg-green-700 px-5 py-3 text-sm font-bold text-white " +
-          "transition-colors hover:bg-green-800 " +
+          "transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-60 " +
           FOCUS_RING
         }
       >
-        {hasManyDates ? `Confirm ${dates.length} Bookings` : "Confirm Booking"}
+        {submitting
+          ? "Confirming..."
+          : hasManyDates
+            ? `Confirm ${dates.length} Bookings`
+            : "Confirm Booking"}
       </button>
 
       <button
         type="button"
+        disabled={submitting}
         onClick={onCancel}
         className={
           "mt-2 min-h-11 w-full cursor-pointer rounded-lg border-0 " +
           "bg-transparent px-5 py-3 text-sm font-semibold text-slate-600 " +
-          "transition-colors hover:bg-slate-100 " +
+          "transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 " +
           FOCUS_RING
         }
       >

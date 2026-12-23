@@ -4,5 +4,5 @@ export const PLACEHOLDER_ACTIVITIES = [
   "Tissue Culture",
   "Microscopy / Imaging",
   "Autoclaving / Sterilization",
-  "Other Lab Work",
+  "Sample huehue"
 ];

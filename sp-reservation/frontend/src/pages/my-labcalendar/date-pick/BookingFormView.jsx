@@ -1,26 +1,32 @@
 // BookingFormView.jsx
 import { useEffect, useMemo, useState } from "react";
 import { CARD, FOCUS_RING } from "../Styles";
-import { PLACEHOLDER_ACTIVITIES } from "./Data";
 import TimeSlotPicker from "./TimeSlotPicker";
 import {
   ActivityAndRoomFields,
   EquipmentFields,
+  LAB_ACTIVITIES,
   PurposeField,
 } from "./BookingDetailsFields";
 import BookingSummary from "./BookingSummary";
 import { toMinutes } from "../../my-resources/view-details/class-schedule-card/ScheduleUtils";
 
-const atHour = (date, hour) => {
+const atMinutes = (date, totalMinutes) => {
   const result = new Date(date);
-  result.setHours(hour, 0, 0, 0);
+  result.setHours(Math.floor(totalMinutes / 60), totalMinutes % 60, 0, 0);
   return result;
 };
 
+const toEndMinutesOfDay = (date) => {
+  const mins = date.getHours() * 60 + date.getMinutes();
+  return mins === 0 ? 24 * 60 : mins;
+};
+
 export default function BookingFormView({
+  role = "user",
   dates,
   events = [],
-  activityOptions = PLACEHOLDER_ACTIVITIES,
+  activityOptions = LAB_ACTIVITIES,
   roomOptions = [],
   equipmentOptions = [],
   classSchedules = [],
@@ -29,7 +35,12 @@ export default function BookingFormView({
   onBack,
   onSubmitBooking,
 }) {
-  const [activity, setActivity] = useState(activityOptions[0] || "");
+  const resolvedActivities =
+    Array.isArray(activityOptions) && activityOptions.length > 0
+      ? activityOptions
+      : LAB_ACTIVITIES;
+
+  const [activity, setActivity] = useState(resolvedActivities[0] || "");
   const [roomId, setRoomId] = useState(
     initialRoomId || roomOptions[0]?.roomId || ""
   );
@@ -46,8 +57,8 @@ export default function BookingFormView({
       : []
   );
   const [purpose, setPurpose] = useState("");
-  const [startHour, setStartHour] = useState(null);
-  const [endHour, setEndHour] = useState(null);
+  const [startMinutes, setStartMinutes] = useState(null);
+  const [endMinutes, setEndMinutes] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -59,41 +70,43 @@ export default function BookingFormView({
 
   const selectedRoom = roomOptions.find((room) => room.roomId === roomId);
   const primaryDate = dates[0];
+  const canBypassClassSchedules = role === "faculty" || role === "admin";
 
   const blockedSlotEvents = useMemo(() => {
     if (!primaryDate) return [];
 
-    // 1. Recurring weekly class schedules saved for the selected room
+    // 1. Recurring weekly class schedules saved for the selected room (regular users only)
     const classBlocks = [];
-    for (let hour = 7; hour < 19; hour++) {
-      const slotStartMin = hour * 60;
-      const slotEndMin = (hour + 1) * 60;
-      const matchedClasses = new Set();
+    if (!canBypassClassSchedules) {
+      for (let slotStartMin = 7 * 60; slotStartMin < 19 * 60; slotStartMin += 30) {
+        const slotEndMin = slotStartMin + 30;
+        const matchedClasses = new Set();
 
-      for (const date of dates) {
-        const dayId = date.getDay(); // 1 = Mon ... 6 = Sat, 0 = Sun
-        for (const cls of classSchedules) {
-          if (cls.roomId !== roomId) continue;
-          if (!(cls.daysOfWeek || []).includes(dayId)) continue;
+        for (const date of dates) {
+          const dayId = date.getDay(); // 1 = Mon ... 6 = Sat, 0 = Sun
+          for (const cls of classSchedules) {
+            if (cls.roomId !== roomId) continue;
+            if (!(cls.daysOfWeek || []).includes(dayId)) continue;
 
-          const clsStart = toMinutes(cls.startTime);
-          const clsEnd = toMinutes(cls.endTime);
-          if (clsStart === null || clsEnd === null) continue;
+            const clsStart = toMinutes(cls.startTime);
+            const clsEnd = toMinutes(cls.endTime);
+            if (clsStart === null || clsEnd === null) continue;
 
-          if (slotStartMin < clsEnd && slotEndMin > clsStart) {
-            matchedClasses.add(cls.className);
+            if (slotStartMin < clsEnd && slotEndMin > clsStart) {
+              matchedClasses.add(cls.className);
+            }
           }
         }
-      }
 
-      if (matchedClasses.size > 0) {
-        classBlocks.push({
-          id: `class-block-${hour}`,
-          start: atHour(primaryDate, hour),
-          end: atHour(primaryDate, hour + 1),
-          title: `Class · ${[...matchedClasses].join(", ")}`,
-          extendedProps: {},
-        });
+        if (matchedClasses.size > 0) {
+          classBlocks.push({
+            id: `class-block-${slotStartMin}`,
+            start: atMinutes(primaryDate, slotStartMin),
+            end: atMinutes(primaryDate, slotEndMin),
+            title: `Class · ${[...matchedClasses].join(", ")}`,
+            extendedProps: {},
+          });
+        }
       }
     }
 
@@ -104,12 +117,13 @@ export default function BookingFormView({
 
     const equipmentBlocks = [];
 
-    for (let hour = 7; hour < 19; hour++) {
+    for (let slotStartMin = 7 * 60; slotStartMin < 19 * 60; slotStartMin += 30) {
+      const slotEndMin = slotStartMin + 30;
       const unavailableNames = new Set();
 
       for (const date of dates) {
-        const slotStart = atHour(date, hour).getTime();
-        const slotEnd = atHour(date, hour + 1).getTime();
+        const slotStart = atMinutes(date, slotStartMin).getTime();
+        const slotEnd = atMinutes(date, slotEndMin).getTime();
 
         for (const sel of selectedEquipment) {
           const catalogItem = equipmentOptions.find(
@@ -144,9 +158,9 @@ export default function BookingFormView({
 
       if (unavailableNames.size > 0) {
         equipmentBlocks.push({
-          id: `eq-block-${hour}`,
-          start: atHour(primaryDate, hour),
-          end: atHour(primaryDate, hour + 1),
+          id: `eq-block-${slotStartMin}`,
+          start: atMinutes(primaryDate, slotStartMin),
+          end: atMinutes(primaryDate, slotEndMin),
           title: `Unavailable · ${[...unavailableNames].join(", ")}`,
           extendedProps: {},
         });
@@ -162,30 +176,33 @@ export default function BookingFormView({
     classSchedules,
     selectedEquipment,
     equipmentOptions,
+    canBypassClassSchedules,
   ]);
 
   useEffect(() => {
-    if (startHour === null || endHour === null) return;
+    if (startMinutes === null || endMinutes === null) return;
 
     const hasConflict = blockedSlotEvents.some((ev) => {
-      const evStartHour = new Date(ev.start).getHours();
-      const evEndHour = new Date(ev.end).getHours() || 24;
-      return evStartHour < endHour && evEndHour > startHour;
+      const evStart = new Date(ev.start);
+      const evEnd = new Date(ev.end);
+      const evStartMin = evStart.getHours() * 60 + evStart.getMinutes();
+      const evEndMin = toEndMinutesOfDay(evEnd);
+      return evStartMin < endMinutes && evEndMin > startMinutes;
     });
 
     if (hasConflict) {
-      setStartHour(null);
-      setEndHour(null);
+      setStartMinutes(null);
+      setEndMinutes(null);
       setError(
         "Your previously selected time overlapped with a blocked class or equipment reservation. Please pick an available time slot."
       );
     }
-  }, [blockedSlotEvents, startHour, endHour]);
+  }, [blockedSlotEvents, startMinutes, endMinutes]);
 
   const handleRoomChange = (newRoomId) => {
     setRoomId(newRoomId);
-    setStartHour(null);
-    setEndHour(null);
+    setStartMinutes(null);
+    setEndMinutes(null);
     setError("");
   };
 
@@ -222,7 +239,13 @@ export default function BookingFormView({
     event.preventDefault();
     if (submitting) return;
 
-    if (startHour === null || endHour === null) {
+    const trimmedActivity = activity.trim();
+    if (!trimmedActivity || trimmedActivity === "Other") {
+      setError("Please specify your lab activity.");
+      return;
+    }
+
+    if (startMinutes === null || endMinutes === null) {
       setError("Please select a time range before confirming.");
       return;
     }
@@ -240,9 +263,9 @@ export default function BookingFormView({
         dates.map((date) => ({
           roomId,
           roomName: selectedRoom?.roomName || "",
-          labActivity: activity,
-          startDateTime: atHour(date, startHour).toISOString(),
-          endDateTime: atHour(date, endHour).toISOString(),
+          labActivity: trimmedActivity,
+          startDateTime: atMinutes(date, startMinutes).toISOString(),
+          endDateTime: atMinutes(date, endMinutes).toISOString(),
           purpose: purpose.trim(),
           reservedEquipment: selectedEquipment.map(
             ({ equipmentId, equipmentName, quantity }) => ({
@@ -301,8 +324,11 @@ export default function BookingFormView({
 
             <ActivityAndRoomFields
               activity={activity}
-              onActivityChange={setActivity}
-              activityOptions={activityOptions}
+              onActivityChange={(val) => {
+                setError("");
+                setActivity(val);
+              }}
+              activityOptions={resolvedActivities}
               roomId={roomId}
               onRoomChange={handleRoomChange}
               roomOptions={roomOptions}
@@ -319,13 +345,13 @@ export default function BookingFormView({
             <div className="mb-6">
               <TimeSlotPicker
                 selectedDate={primaryDate}
-                startHour={startHour}
-                endHour={endHour}
+                startMinutes={startMinutes}
+                endMinutes={endMinutes}
                 bookedEvents={blockedSlotEvents}
-                onChangeRange={(start, end) => {
+                onChangeRange={(startMin, endMin) => {
                   setError("");
-                  setStartHour(start);
-                  setEndHour(end);
+                  setStartMinutes(startMin);
+                  setEndMinutes(endMin);
                 }}
               />
             </div>
@@ -337,8 +363,8 @@ export default function BookingFormView({
             dates={dates}
             activity={activity}
             roomName={selectedRoom?.roomName}
-            startHour={startHour}
-            endHour={endHour}
+            startMinutes={startMinutes}
+            endMinutes={endMinutes}
             selectedEquipment={selectedEquipment}
             purpose={purpose}
             error={error}

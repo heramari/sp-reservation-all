@@ -50,6 +50,18 @@ const CALENDAR_WRAPPER = [
   "[&_.fc_.fc-event-main]:text-inherit",
 ].join(" ");
 
+const getStartOfToday = () => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+};
+
+const isPastDate = (date) => {
+  const target = new Date(date);
+  target.setHours(0, 0, 0, 0);
+  return target < getStartOfToday();
+};
+
 // Every day in a FullCalendar selection. The end date is exclusive.
 const datesInRange = (start, end) => {
   const dates = [];
@@ -130,13 +142,13 @@ export default function CalendarGrid({
         </button>
       </div>
 
-      <ul className="mt-2.5 mb-2 flex list-none gap-4.5 p-0 text-[9px] text-[#4b5563]">
+      <ul className="mt-7 mb-4 flex list-none gap-5 p-0 text-[11px] font-medium text-[#4b5563]">
         <li className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded-xs bg-[#00a651]" />
+          <span className="h-3.5 w-3.5 rounded-xs bg-[#00a651]" />
           Others
         </li>
         <li className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded-xs bg-[#fbb024]" />
+          <span className="h-3.5 w-3.5 rounded-xs bg-[#fbb024]" />
           My Bookings
         </li>
       </ul>
@@ -155,9 +167,19 @@ export default function CalendarGrid({
           dayCellContent={(arg) => String(arg.date.getDate())}
           selectable
           selectMirror
+          selectAllow={(selectInfo) => !isPastDate(selectInfo.start)}
           longPressDelay={300}
-          dateClick={(info) => onOpenBooking([info.date])}
-          select={(info) => onOpenBooking(datesInRange(info.start, info.end))}
+          dateClick={(info) => {
+            if (isPastDate(info.date)) return;
+            onOpenBooking([info.date]);
+          }}
+          select={(info) => {
+            const validDates = datesInRange(info.start, info.end).filter(
+              (d) => !isPastDate(d)
+            );
+            if (validDates.length === 0) return;
+            onOpenBooking(validDates);
+          }}
           eventClick={handleEventClick}
           events={events}
           eventDataTransform={colorCodeEvent}
@@ -178,7 +200,6 @@ export default function CalendarGrid({
         onDelete={onDeleteBooking}
         onClose={() => setSelectedEvent(null)}
       />
-      
     </section>
   );
 }

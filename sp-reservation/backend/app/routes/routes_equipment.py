@@ -1,18 +1,19 @@
-# routes_equipment.py
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.db import bookings, equipment
+from app.db import bookings, equipment, users
 from app.deps import get_current_user, require_role
+from app.emails import send_equipment_removed_email
 from app.routes.routes_images import delete_image
 from app.routes.utils import parse_object_id
 
 router = APIRouter(prefix="/equipment", tags=["equipment"])
 
+LOCAL_TZ = timezone(timedelta(hours=8))  # Asia/Manila (UTC+8, no DST)
 IMAGE_URL_PATTERN = r"^https://res\.cloudinary\.com/[a-z0-9_-]+/image/upload/.+\.(jpg|jpeg|png|webp)$"
 
 
@@ -38,6 +39,7 @@ class EquipmentUpdate(BaseModel):
     totalQuantity: int | None = Field(default=None, ge=1, le=10000)
     status: str | None = Field(default=None, min_length=1, max_length=30)
     imageUrl: str | None = Field(default=None, pattern=IMAGE_URL_PATTERN)
+    notifyUsers: bool = True
 
 
 def equipment_out(doc: dict) -> dict:
@@ -55,14 +57,45 @@ def equipment_out(doc: dict) -> dict:
 NAME_TAKEN = HTTPException(status_code=409, detail="Equipment with that name already exists.")
 
 
-async def _remove_equipment_from_bookings(equipment_id: str, equipment_name: str) -> None:
-    """Pulls the equipment from all bookings without deleting the bookings themselves."""
+def _cutoff_utc() -> datetime:
+    now_local = datetime.now(LOCAL_TZ)
+    start_of_today_local = now_local.replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return start_of_today_local.astimezone(timezone.utc)
+
+
+def _format_schedule(start_dt: datetime, end_dt: datetime) -> str:
+    if start_dt.tzinfo is None:
+        start_dt = start_dt.replace(tzinfo=timezone.utc)
+    if end_dt.tzinfo is None:
+        end_dt = end_dt.replace(tzinfo=timezone.utc)
+    local_start = start_dt.astimezone(LOCAL_TZ)
+    local_end = end_dt.astimezone(LOCAL_TZ)
+    return (
+        f"{local_start.strftime('%b %d, %Y')} • "
+        f"{local_start.strftime('%I:%M %p').lstrip('0')} – "
+        f"{local_end.strftime('%I:%M %p').lstrip('0')}"
+    )
+
+
+async def _remove_equipment_from_bookings(
+    equipment_id: str,
+    equipment_name: str,
+    reason: str,
+    background_tasks: BackgroundTasks,
+    notify_users: bool = True,
+) -> None:
+    """Pulls the equipment from active/future bookings and optionally emails affected users."""
     match_filter = {
+        "endDateTime": {"$gte": _cutoff_utc()},
         "$or": [
             {"reservedEquipment.equipmentId": equipment_id},
             {"reservedEquipment.equipmentName": equipment_name},
-        ]
+        ],
     }
+    affected = await bookings.find(match_filter).to_list(2000) if notify_users else []
+
     await bookings.update_many(
         match_filter,
         {
@@ -76,6 +109,39 @@ async def _remove_equipment_from_bookings(equipment_id: str, equipment_name: str
             }
         },
     )
+
+    if not notify_users or not affected:
+        return
+
+    email_cache: dict[str, str] = {}
+    for b in affected:
+        owner_id = b.get("userId")
+        if not owner_id:
+            continue
+
+        if owner_id not in email_cache:
+            try:
+                owner_oid = parse_object_id(owner_id, "User")
+                owner_doc = await users.find_one({"_id": owner_oid}, {"email": 1})
+                email_cache[owner_id] = owner_doc.get("email", "") if owner_doc else ""
+            except HTTPException:
+                email_cache[owner_id] = ""
+
+        owner_email = email_cache[owner_id]
+        if not owner_email:
+            continue
+
+        schedule_label = _format_schedule(b["startDateTime"], b["endDateTime"])
+        background_tasks.add_task(
+            send_equipment_removed_email,
+            user_email=owner_email,
+            user_name=b.get("ownerName", "User"),
+            equipment_name=equipment_name,
+            room_name=b.get("roomName", "Laboratory Room"),
+            activity_name=b.get("labActivity", "Booking"),
+            schedule_label=schedule_label,
+            reason=reason,
+        )
 
 
 @router.get("")
@@ -98,10 +164,12 @@ async def create_equipment(body: EquipmentIn, _admin: dict = Depends(require_rol
 async def update_equipment(
     equipment_id: str,
     body: EquipmentUpdate,
+    background_tasks: BackgroundTasks,
     _admin: dict = Depends(require_role("admin")),
 ):
     object_id = parse_object_id(equipment_id, "Equipment")
     changes = body.model_dump(exclude_unset=True)
+    notify_users = changes.pop("notifyUsers", True)
     if not changes:
         raise HTTPException(status_code=422, detail="Nothing to update.")
 
@@ -121,10 +189,13 @@ async def update_equipment(
     if doc is None:
         raise HTTPException(status_code=404, detail="Equipment not found.")
 
-    # Remove this equipment from existing bookings while keeping the room bookings intact
-    if changes.get("status") in {"maintenance", "unavailable"}:
+    # Remove this equipment from active/future bookings while keeping room bookings intact
+    new_status = changes.get("status")
+    if new_status in {"maintenance", "unavailable"}:
+        eq_name = doc.get("equipmentName", "Equipment")
+        reason = f"An admin set the status of {eq_name} to {new_status}."
         await _remove_equipment_from_bookings(
-            equipment_id, doc.get("equipmentName", "")
+            equipment_id, eq_name, reason, background_tasks, notify_users=notify_users
         )
 
     if "imageUrl" in changes and old_image_url and old_image_url != changes["imageUrl"]:
@@ -134,15 +205,22 @@ async def update_equipment(
 
 
 @router.delete("/{equipment_id}", status_code=204)
-async def delete_equipment(equipment_id: str, _admin: dict = Depends(require_role("admin"))):
-    """Deleting equipment also removes it from existing bookings (the page warns about this)."""
+async def delete_equipment(
+    equipment_id: str,
+    background_tasks: BackgroundTasks,
+    notifyUsers: bool = Query(default=True),
+    _admin: dict = Depends(require_role("admin")),
+):
+    """Deleting equipment removes it from active/future bookings (past bookings remain)."""
     object_id = parse_object_id(equipment_id, "Equipment")
     doc = await equipment.find_one_and_delete({"_id": object_id})
     if doc is None:
         raise HTTPException(status_code=404, detail="Equipment not found.")
 
+    eq_name = doc.get("equipmentName", "Equipment")
+    reason = f"An admin removed {eq_name} from the laboratory equipment inventory."
     await _remove_equipment_from_bookings(
-        equipment_id, doc.get("equipmentName", "")
+        equipment_id, eq_name, reason, background_tasks, notify_users=notifyUsers
     )
     await delete_image(doc.get("imageUrl"))
     return Response(status_code=204)

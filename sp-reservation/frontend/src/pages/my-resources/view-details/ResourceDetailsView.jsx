@@ -80,6 +80,7 @@ export default function ResourceDetailsView({
           <StatusChangeCard
             key={name}
             resourceName={name}
+            resourceNoun={resourceNoun}
             status={status}
             isAdmin={isAdmin}
             onStatusChange={onStatusChange}

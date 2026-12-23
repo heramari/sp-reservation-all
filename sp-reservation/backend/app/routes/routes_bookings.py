@@ -1,13 +1,13 @@
-# Top of app/routes/routes_bookings.py
 import re
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.db import bookings, class_schedules, equipment, rooms
+from app.db import bookings, class_schedules, equipment, rooms, users
 from app.deps import get_current_user
+from app.emails import send_booking_cancelled_email
 from .utils import parse_object_id
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
@@ -121,6 +121,7 @@ async def create_bookings(
         or user.get("email", "User")
     )
     user_id = str(user["_id"])
+    can_bypass_class_schedules = user.get("role", "user") in {"faculty", "admin"}
 
     batch_equipment_usage: list[tuple[str, datetime, datetime, int]] = []
     docs_to_insert = []
@@ -142,29 +143,31 @@ async def create_bookings(
             )
 
         # 2. Verify no recurring weekly class schedule blocks this room at this day/time
-        local_start = start_dt.astimezone(LOCAL_TZ)
-        local_end = end_dt.astimezone(LOCAL_TZ)
-        js_day = (local_start.weekday() + 1) % 7  # 1=Mon .. 6=Sat, 0=Sun
-        req_start_min = local_start.hour * 60 + local_start.minute
-        req_end_min = local_end.hour * 60 + local_end.minute
+        #    (applies only to regular users; faculty and admins can book over class schedules)
+        if not can_bypass_class_schedules:
+            local_start = start_dt.astimezone(LOCAL_TZ)
+            local_end = end_dt.astimezone(LOCAL_TZ)
+            js_day = (local_start.weekday() + 1) % 7  # 1=Mon .. 6=Sat, 0=Sun
+            req_start_min = local_start.hour * 60 + local_start.minute
+            req_end_min = local_end.hour * 60 + local_end.minute
 
-        room_classes = await class_schedules.find(
-            {"roomId": item.roomId, "daysOfWeek": js_day}
-        ).to_list(500)
+            room_classes = await class_schedules.find(
+                {"roomId": item.roomId, "daysOfWeek": js_day}
+            ).to_list(500)
 
-        for cls in room_classes:
-            cls_start = _parse_clock_minutes(cls.get("startTime", ""))
-            cls_end = _parse_clock_minutes(cls.get("endTime", ""))
-            if cls_start is not None and cls_end is not None:
-                if req_start_min < cls_end and req_end_min > cls_start:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"{room_doc['roomName']} has a scheduled class "
-                            f"({cls['className']}, {cls['startTime']} – {cls['endTime']}) "
-                            f"on {date_label}."
-                        ),
-                    )
+            for cls in room_classes:
+                cls_start = _parse_clock_minutes(cls.get("startTime", ""))
+                cls_end = _parse_clock_minutes(cls.get("endTime", ""))
+                if cls_start is not None and cls_end is not None:
+                    if req_start_min < cls_end and req_end_min > cls_start:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                f"{room_doc['roomName']} has a scheduled class "
+                                f"({cls['className']}, {cls['startTime']} – {cls['endTime']}) "
+                                f"on {date_label}."
+                            ),
+                        )
 
         # 3. Check each requested equipment's status & available quantity
         for req_eq in item.reservedEquipment:
@@ -242,6 +245,9 @@ async def create_bookings(
 @router.delete("/{booking_id}")
 async def delete_booking(
     booking_id: str,
+    background_tasks: BackgroundTasks,
+    reason: Optional[str] = Query(default=None),
+    sendEmail: bool = Query(default=True),
     user: dict = Depends(get_current_user),
 ):
     """Deletes a booking if requested by its owner or an admin."""
@@ -256,6 +262,37 @@ async def delete_booking(
         raise HTTPException(
             status_code=403, detail="You can only delete your own bookings."
         )
+
+    # Notify the booking owner only when an admin deletes someone else's booking and opts in
+    if is_admin and not is_owner and sendEmail:
+        owner_id = existing.get("userId")
+        if owner_id:
+            try:
+                owner_oid = parse_object_id(owner_id, "User")
+                owner_doc = await users.find_one({"_id": owner_oid}, {"email": 1})
+            except HTTPException:
+                owner_doc = None
+
+            if owner_doc and owner_doc.get("email"):
+                local_start = _to_utc(existing["startDateTime"]).astimezone(LOCAL_TZ)
+                local_end = _to_utc(existing["endDateTime"]).astimezone(LOCAL_TZ)
+                schedule_label = (
+                    f"{local_start.strftime('%b %d, %Y')} • "
+                    f"{local_start.strftime('%I:%M %p').lstrip('0')} – "
+                    f"{local_end.strftime('%I:%M %p').lstrip('0')}"
+                )
+                resource_name = (
+                    f"{existing.get('roomName', 'Laboratory Room')} — "
+                    f"{existing.get('labActivity', 'Booking')}"
+                )
+                background_tasks.add_task(
+                    send_booking_cancelled_email,
+                    user_email=owner_doc["email"],
+                    user_name=existing.get("ownerName", "User"),
+                    resource_name=resource_name,
+                    schedule_label=schedule_label,
+                    reason=(reason or "").strip(),
+                )
 
     await bookings.delete_one({"_id": object_id})
     return {"ok": True}

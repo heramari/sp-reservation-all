@@ -160,6 +160,7 @@ function AppRoutes() {
         }
       >
         <Route path="/calendar" element={<LabCalendar user={user} />} />
+        <Route path="/calendar/booking-details" element={<LabCalendar user={user} />} />
         <Route
           path="/equipment"
           element={
@@ -178,7 +179,42 @@ function AppRoutes() {
           }
         />
         <Route
+          path="/equipment/:equipmentId"
+          element={
+            <Equipment
+              role={user?.role}
+              user={user}
+              onBookEquipment={(item, date) =>
+                navigate("/calendar", {
+                  state: {
+                    prefillDate: date.toISOString(),
+                    prefillEquipment: item,
+                  },
+                })
+              }
+            />
+          }
+        />
+
+        <Route
           path="/rooms"
+          element={
+            <Rooms
+              role={user?.role}
+              user={user}
+              onBookRoom={(room, date) =>
+                navigate("/calendar", {
+                  state: {
+                    prefillDate: date.toISOString(),
+                    prefillRoomId: room.roomId,
+                  },
+                })
+              }
+            />
+          }
+        />
+        <Route
+          path="/rooms/:roomId"
           element={
             <Rooms
               role={user?.role}

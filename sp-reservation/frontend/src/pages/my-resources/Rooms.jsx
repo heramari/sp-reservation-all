@@ -1,6 +1,6 @@
 // Rooms.jsx
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import RoomsHeader from "../page-headers/RoomsHeader";
 import ResourceCatalog from "./ResourceCatalog";
 import AddResourceModal from "./AddResourceModal";
@@ -72,13 +72,13 @@ export default function Rooms({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { roomId: selectedRoomId } = useParams();
 
   const [rooms, setRooms] = useState([]);
   const [liveBookings, setLiveBookings] = useState([]);
   const [classSchedules, setClassSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [removingImage, setRemovingImage] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -125,11 +125,9 @@ export default function Rooms({
       (r) => r.roomId === incomingId || r.id === incomingId
     );
     if (match) {
-      setSelectedRoomId(match.roomId);
-      // Clear route state so pressing Back or refreshing doesn't force it open again
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(`/rooms/${match.roomId}`, { replace: true, state: {} });
     }
-  }, [location.state, location.pathname, rooms, navigate]);
+  }, [location.state, rooms, navigate]);
 
   const selectedRoom = rooms.find((r) => r.roomId === selectedRoomId);
 
@@ -200,12 +198,12 @@ export default function Rooms({
     }
   };
 
-  const handleStatusChange = async (newStatus) => {
+  const handleStatusChange = async (newStatus, notifyUsers = true) => {
     if (!selectedRoom) return;
     const targetRoomId = selectedRoom.roomId;
     const targetRoomName = selectedRoom.roomName;
 
-    await handleUpdateRoom({ status: newStatus });
+    await handleUpdateRoom({ status: newStatus, notifyUsers });
 
     if (newStatus !== "available") {
       if (!initialBookings) {
@@ -273,14 +271,16 @@ export default function Rooms({
     }
   };
 
-  const handleDeleteRoom = async () => {
+  const handleDeleteRoom = async (notifyUsers = true) => {
     if (!selectedRoom) return;
     const targetRoomId = selectedRoom.roomId;
     const targetRoomName = selectedRoom.roomName;
     setError("");
 
     try {
-      await api.delete(`/rooms/${targetRoomId}`);
+      await api.delete(`/rooms/${targetRoomId}`, {
+        params: { notifyUsers },
+      });
 
       setRooms((prev) => prev.filter((r) => r.roomId !== targetRoomId));
       setLiveBookings((prev) =>
@@ -293,7 +293,7 @@ export default function Rooms({
       setClassSchedules((prev) =>
         prev.filter((s) => s.roomId !== targetRoomId)
       );
-      setSelectedRoomId(null);
+      navigate("/rooms", { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, "Could not delete room."));
     }
@@ -313,7 +313,7 @@ export default function Rooms({
 
         <ResourceDetailsView
           backLabel="Back to Rooms"
-          onBack={() => setSelectedRoomId(null)}
+          onBack={() => navigate("/rooms")}
           role={role}
           name={selectedRoom.roomName}
           imageUrl={resolveImageUrl(selectedRoom.imageUrl)}
@@ -398,7 +398,7 @@ export default function Rooms({
             { icon: "users", text: `Capacity: ${room.capacity}` },
           ],
         })}
-        onViewDetails={(room) => setSelectedRoomId(room.roomId)}
+        onViewDetails={(room) => navigate(`/rooms/${room.roomId}`)}
         onAdd={() => setIsAddOpen(true)}
       />
 

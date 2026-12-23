@@ -2,11 +2,12 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from app.db import users
 from app.deps import require_role
+from app.emails import send_approval_email, send_disapproval_email
 from app.routes_auth import public_user
 from .utils import parse_object_id
 
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 class ApprovalUpdateIn(BaseModel):
     approvalStatus: Literal["approved", "disapproved", "pending"]
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 class RoleUpdateIn(BaseModel):
@@ -50,20 +52,48 @@ async def list_users(_admin: dict = Depends(require_role("admin"))):
 async def update_user_approval(
     user_id: str,
     body: ApprovalUpdateIn,
+    background_tasks: BackgroundTasks,
     _admin: dict = Depends(require_role("admin")),
 ):
-    """Approves or disapproves a user's registration request."""
+    """Approves or disapproves a user's registration request and sends an email notification."""
     object_id = parse_object_id(user_id, "User")
     existing = await users.find_one({"_id": object_id})
     if existing is None:
         raise HTTPException(status_code=404, detail="User not found.")
 
+    user_email = existing.get("email")
+    first = (existing.get("firstName") or "").strip()
+    last = (existing.get("lastName") or "").strip()
+    full_name = f"{first} {last}".strip() or "User"
+
+    # If disapproved, email them and delete their record so they can re-register later
+    if body.approvalStatus == "disapproved":
+        if user_email:
+            background_tasks.add_task(
+                send_disapproval_email,
+                user_email=user_email,
+                user_name=full_name,
+                reason=(body.reason or "").strip(),
+            )
+        await users.delete_one({"_id": object_id})
+        existing["approvalStatus"] = "disapproved"
+        return user_record_out(existing)
+
+    # Otherwise (approved / pending), update normally
     updates = {
         "approvalStatus": body.approvalStatus,
         "reviewedAt": datetime.now(timezone.utc),
     }
     await users.update_one({"_id": object_id}, {"$set": updates})
     existing.update(updates)
+
+    if body.approvalStatus == "approved" and user_email:
+        background_tasks.add_task(
+            send_approval_email,
+            user_email=user_email,
+            user_name=full_name,
+        )
+
     return user_record_out(existing)
 
 

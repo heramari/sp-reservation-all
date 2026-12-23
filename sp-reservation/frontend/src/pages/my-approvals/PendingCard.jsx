@@ -1,4 +1,3 @@
-import { useState } from "react";
 import Avatar from "./Avatar";
 import { btn } from "./Styles";
 import { daysWaiting, formatDateTime, getFullName, once, timeAgo } from "./Utils";
@@ -11,8 +10,6 @@ export default function PendingCard({
   onApprove,
   onDisapprove,
 }) {
-  const [confirming, setConfirming] = useState(false);
-
   const name = getFullName(request);
   const days = daysWaiting(request.createdAt);
   const isLate = days >= LATE_AFTER_DAYS;
@@ -78,58 +75,30 @@ export default function PendingCard({
       </dl>
 
       <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
-        {confirming ? (
-          <div
-            className="flex flex-wrap items-center justify-end gap-2"
-            role="group"
-            aria-label={`Confirm disapproving ${name}`}
-          >
-            <span className="mr-1 text-[12px] font-semibold text-[#991b1b]">
-              Disapprove this registration?
-            </span>
-            <button
-              type="button"
-              className={btn()}
-              onClick={() => setConfirming(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className={btn("dangerFill")}
-              onClick={once(() => onDisapprove(request))}
-            >
-              Yes, disapprove
-            </button>
-          </div>
-        ) : (
-          <>
-            <button
-              type="button"
-              className={btn()}
-              onClick={() => onView(request)}
-              aria-label={`View profile of ${name}`}
-            >
-              View profile
-            </button>
-            <button
-              type="button"
-              className={btn("danger")}
-              onClick={once(() => setConfirming(true))}
-              aria-label={`Disapprove ${name}`}
-            >
-              Disapprove
-            </button>
-            <button
-              type="button"
-              className={btn("approve")}
-              onClick={once(() => onApprove(request))}
-              aria-label={`Approve ${name}`}
-            >
-              Approve
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          className={btn()}
+          onClick={() => onView(request)}
+          aria-label={`View profile of ${name}`}
+        >
+          View profile
+        </button>
+        <button
+          type="button"
+          className={btn("danger")}
+          onClick={() => onDisapprove(request)}
+          aria-label={`Disapprove ${name}`}
+        >
+          Disapprove
+        </button>
+        <button
+          type="button"
+          className={btn("approve")}
+          onClick={once(() => onApprove(request))}
+          aria-label={`Approve ${name}`}
+        >
+          Approve
+        </button>
       </div>
     </article>
   );

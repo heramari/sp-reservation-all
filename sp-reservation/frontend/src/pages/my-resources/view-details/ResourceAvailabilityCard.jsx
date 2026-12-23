@@ -1,9 +1,14 @@
-//ResourceAvailabilityCard.jsx
-
+// ResourceAvailabilityCard.jsx
 import { useMemo, useState } from "react";
 import { CARD, FOCUS_RING } from "./Styles";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
+function startOfDay(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
 
 function formatTime(date) {
   return date.toLocaleTimeString("en-US", {
@@ -29,6 +34,8 @@ export default function ResourceAvailabilityCard({
   onBookNow,
 }) {
   const today = useMemo(() => new Date(), []);
+  const todayStart = useMemo(() => startOfDay(today), [today]);
+
   const [viewDate, setViewDate] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );
@@ -57,16 +64,17 @@ export default function ResourceAvailabilityCard({
   );
 
   const isToday = selectedDate.toDateString() === today.toDateString();
+  const isSelectedPast = startOfDay(selectedDate) < todayStart;
 
   return (
     <section className={`${CARD} overflow-hidden`}>
       <div className="border-b border-[#dfe7e3] bg-white px-6 py-5">
         <h3 className="m-0 text-[20px] font-bold text-[#13231c]">{title}</h3>
         <p className="m-0 mt-1.5 text-[14px] text-[#5d6f66]">
-            Check booked hours and reserve{" "}
-            <strong>{resourceName || `this ${resourceNoun}`}</strong> on an open date.
+          Check booked hours and reserve{" "}
+          <strong>{resourceName || `this ${resourceNoun}`}</strong> on an open date.
         </p>
-    </div>
+      </div>
 
       <div className="grid grid-cols-[300px_1fr] max-md:grid-cols-1">
         {/* Left: Mini Month Calendar */}
@@ -108,6 +116,7 @@ export default function ResourceAvailabilityCard({
             {calendarDays.map((dateObj, idx) => {
               if (!dateObj) return <div key={`empty-${idx}`} />;
 
+              const isPast = startOfDay(dateObj) < todayStart;
               const isSelected =
                 dateObj.toDateString() === selectedDate.toDateString();
               const hasEvents = bookingsOnDate(dateObj).length > 0;
@@ -116,18 +125,25 @@ export default function ResourceAvailabilityCard({
                 <button
                   key={dateObj.toISOString()}
                   type="button"
+                  disabled={isPast}
                   onClick={() => setSelectedDate(dateObj)}
-                  className={`relative flex h-8 cursor-pointer flex-col items-center justify-center rounded-md border-0 text-[11px] font-medium transition-colors ${FOCUS_RING} ${
-                    isSelected
-                      ? "bg-[#00b95c] font-bold text-white"
-                      : "bg-white text-[#1f2937] hover:bg-[#dcfce7]"
+                  className={`relative flex h-8 flex-col items-center justify-center rounded-md border-0 text-[11px] font-medium transition-colors ${FOCUS_RING} ${
+                    isPast
+                      ? "cursor-not-allowed bg-transparent text-[#9ca3af] opacity-50"
+                      : isSelected
+                        ? "cursor-pointer bg-[#00b95c] font-bold text-white"
+                        : "cursor-pointer bg-white text-[#1f2937] hover:bg-[#dcfce7]"
                   }`}
                 >
                   <span>{dateObj.getDate()}</span>
                   {hasEvents && (
                     <span
                       className={`mt-0.5 h-1 w-1 rounded-full ${
-                        isSelected ? "bg-white" : "bg-[#00a651]"
+                        isSelected
+                          ? "bg-white"
+                          : isPast
+                            ? "bg-[#9ca3af]"
+                            : "bg-[#00a651]"
                       }`}
                     />
                   )}
@@ -147,6 +163,11 @@ export default function ResourceAvailabilityCard({
               {isToday && (
                 <span className="rounded-full bg-[#f0fdf4] px-2 py-0.5 text-[10px] font-semibold text-[#00a651]">
                   Today
+                </span>
+              )}
+              {isSelectedPast && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                  Past date
                 </span>
               )}
             </div>
@@ -176,13 +197,21 @@ export default function ResourceAvailabilityCard({
 
           <div className="mt-5 flex items-center justify-end gap-3 border-t border-[#f1f5f9] pt-4">
             <span className="text-[12px] text-[#4b5563]">
-              Book this {resourceNoun} for{" "}
-              {isToday ? "today" : formatShortDate(selectedDate)}?
+              {isSelectedPast
+                ? `Cannot book ${resourceNoun} for a past date.`
+                : `Book this ${resourceNoun} for ${
+                    isToday ? "today" : formatShortDate(selectedDate)
+                  }?`}
             </span>
             <button
               type="button"
-              onClick={() => onBookNow(selectedDate)}
-              className={`cursor-pointer rounded-lg border-0 bg-[#00b95c] px-4 py-2 text-[12px] font-bold text-white transition-colors hover:bg-[#00a651] ${FOCUS_RING}`}
+              disabled={isSelectedPast}
+              onClick={() => !isSelectedPast && onBookNow(selectedDate)}
+              className={`rounded-lg border-0 px-4 py-2 text-[12px] font-bold text-white transition-colors ${FOCUS_RING} ${
+                isSelectedPast
+                  ? "cursor-not-allowed bg-slate-300 text-slate-500"
+                  : "cursor-pointer bg-[#00b95c] hover:bg-[#00a651]"
+              }`}
             >
               Book Now
             </button>
