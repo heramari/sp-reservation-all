@@ -2,12 +2,41 @@
 import { useState } from "react";
 import { CARD_SHADOW, FOCUS_RING } from "./Styles";
 
+function formatDate(isoString) {
+  if (!isoString) return "—";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return String(isoString);
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function formatClock(isoString) {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return String(isoString);
+  return d.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+function formatTimeRange(start, end) {
+  const s = formatClock(start);
+  const e = formatClock(end);
+  if (s && e) return `${s} – ${e}`;
+  return s || e || "—";
+}
+
 export default function MyBookings({
   bookings = [],
   title = "My Bookings",
   emptyMessage = "You have no bookings yet.",
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
 
   return (
     <section
@@ -42,29 +71,45 @@ export default function MyBookings({
       </button>
 
       {open && (
-        <div className="border-t border-[#f1f5f9] px-6 py-4">
+        <div className="border-t border-[#f1f5f9] px-6 pb-5 pt-2">
           {bookings.length === 0 ? (
-            <p className="m-0 text-[12px] text-[#6b7280]">{emptyMessage}</p>
+            <p className="m-0 py-3 text-[12px] text-[#6b7280]">
+              {emptyMessage}
+            </p>
           ) : (
-            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {bookings.map((booking, idx) => (
-                <li
-                  key={booking.bookingId ?? booking.id ?? idx}
-                  className="rounded-lg border border-[#e5e7eb] bg-[#f9fafb] px-4 py-3 text-[13px] text-[#1f2937]"
-                >
-                  <div className="font-semibold">
-                    {booking.title || booking.resourceName || "Reservation"}
-                  </div>
-                  {(booking.date || booking.startTime) && (
-                    <div className="mt-0.5 text-[11px] text-[#6b7280]">
-                      {[booking.date, booking.startTime, booking.endTime]
-                        .filter(Boolean)
-                        .join(" • ")}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#e5e7eb] text-[12px] font-medium text-[#6b7280]">
+                    <th className="py-3 pr-4 font-medium">Date</th>
+                    <th className="py-3 pr-4 font-medium">Time</th>
+                    <th className="py-3 pr-4 font-medium">Room</th>
+                    <th className="py-3 font-medium">Equipment Reserved</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#edf1ef]">
+                  {bookings.map((booking, idx) => (
+                    <tr
+                      key={booking.id ?? idx}
+                      className="text-[#1f2937]"
+                    >
+                      <td className="whitespace-nowrap py-3.5 pr-4 font-semibold text-[#111]">
+                        {formatDate(booking.start)}
+                      </td>
+                      <td className="whitespace-nowrap py-3.5 pr-4">
+                        {formatTimeRange(booking.start, booking.end)}
+                      </td>
+                      <td className="whitespace-nowrap py-3.5 pr-4">
+                        {booking.extendedProps?.room || "—"}
+                      </td>
+                      <td className="py-3.5">
+                        {booking.extendedProps?.equipment || "None"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

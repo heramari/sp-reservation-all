@@ -1,5 +1,7 @@
-import { DAYS } from "./Data";
+// Highlights.jsx
 import { CARD } from "./Styles";
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // Totals and a small bar per day, all worked out from the chart numbers.
 // `values` is seven numbers, Monday to Sunday.

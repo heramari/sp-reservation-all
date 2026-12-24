@@ -1,7 +1,6 @@
+// ScheduleBlockTable.jsx
 import { useState } from "react";
-import { DAYS, formatTime } from "./ScheduleUtils";
-
-const DAY_LABELS = Object.fromEntries(DAYS.map((d) => [d.id, d.label]));
+import { DAY_LABELS, countUniqueCourses, formatTime } from "./ScheduleUtils";
 
 export default function ScheduleBlockTable({
   blocks,
@@ -17,10 +16,7 @@ export default function ScheduleBlockTable({
 }) {
   const [confirmingClearAll, setConfirmingClearAll] = useState(false);
 
-  const uniqueCourses = new Set(
-    blocks.map((b) => b.name.trim().toLowerCase()).filter(Boolean)
-  ).size;
-
+  const uniqueCourses = countUniqueCourses(blocks);
   const hasBlocks = blocks.length > 0;
   const hasUnnamed = blocks.some((b) => !b.name.trim());
 

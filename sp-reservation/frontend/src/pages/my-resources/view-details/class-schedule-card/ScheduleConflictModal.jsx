@@ -1,26 +1,7 @@
 // ScheduleConflictModal.jsx
 import { useState } from "react";
 import { FOCUS_RING } from "../Styles";
-
-function formatRange(startIso, endIso) {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  const date = start.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  const sTime = start.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const eTime = end.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return `${date} · ${sTime} – ${eTime}`;
-}
+import { formatConflictRange } from "./ScheduleUtils";
 
 export default function ScheduleConflictModal({
   roomName,
@@ -55,12 +36,15 @@ export default function ScheduleConflictModal({
           <p className="mt-1 mb-0 text-[13px] text-[#5d6f66]">
             Saving will cancel{" "}
             <strong className="text-[#13231c]">
-                {conflicts.length} upcoming{" "}
-                {conflicts.length === 1 ? "booking" : "bookings"}
+              {conflicts.length} upcoming{" "}
+              {conflicts.length === 1 ? "booking" : "bookings"}
             </strong>{" "}
-            in <strong className="text-[#13231c]">{roomName || "this room"}</strong>. Past
-            bookings are unaffected.
-        </p>
+            in{" "}
+            <strong className="text-[#13231c]">
+              {roomName || "this room"}
+            </strong>
+            . Past bookings are unaffected.
+          </p>
         </div>
 
         <ul className="m-0 max-h-64 list-none divide-y divide-[#f1f5f9] overflow-y-auto px-5 py-2">
@@ -68,7 +52,7 @@ export default function ScheduleConflictModal({
             <li key={c.bookingId} className="py-2.5 text-[12px]">
               <div className="font-bold text-[#13231c]">{c.ownerName}</div>
               <div className="mt-0.5 text-[#5d6f66]">
-                {formatRange(c.startDateTime, c.endDateTime)}
+                {formatConflictRange(c.startDateTime, c.endDateTime)}
               </div>
               <div className="text-[#7b8b83]">{c.labActivity}</div>
             </li>

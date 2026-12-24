@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { label: "Rooms", to: "/rooms", roles: ["admin", "faculty", "user"] },
   { label: "My Profile", to: "/profile", roles: ["admin", "faculty", "user"] },
   { label: "Users", to: "/users", roles: ["admin"] },
-  { label: "Approvals", to: "/approvals", roles: ["admin", "faculty"] },
+  { label: "Approvals", to: "/approvals", roles: ["admin"] },
   // { label: "Contact Us", to: "/contact", roles: ["admin", "faculty", "user"] },
 ];
 

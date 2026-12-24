@@ -1,12 +1,8 @@
+//UsersFilterBar.jsx
+
 import { SearchIcon } from "./Icons";
 import { FOCUS_RING } from "./Styles";
-
-const TABS = [
-  { id: "all", label: "All" },
-  { id: "user", label: "User" },
-  { id: "faculty", label: "Faculty" },
-  { id: "admin", label: "Admin" },
-];
+import { USER_TABS } from "./Utils";
 
 export default function UsersFilterBar({
   query,
@@ -36,7 +32,7 @@ export default function UsersFilterBar({
         role="tablist"
         aria-label="Filter users by role"
       >
-        {TABS.map(({ id, label }) => (
+        {USER_TABS.map(({ id, label }) => (
           <button
             key={id}
             type="button"

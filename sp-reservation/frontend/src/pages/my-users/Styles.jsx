@@ -15,3 +15,7 @@ export const SELECT_ARROW = {
 };
 
 export const TD = "border-b border-[#e5e7eb] p-[12px] align-middle";
+
+export const OUTLINED_BTN =
+  "inline-flex cursor-pointer items-center justify-center rounded-[8px] border bg-white px-4 py-2 text-[12px] font-semibold transition-colors " +
+  FOCUS_RING;

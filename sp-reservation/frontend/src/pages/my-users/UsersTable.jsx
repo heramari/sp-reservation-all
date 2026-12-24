@@ -1,7 +1,8 @@
+//UsersTable.jsx
+
 import { TD } from "./Styles";
 import UserTableRow from "./UserTableRow";
-
-const HEADINGS = ["Name", "Email", "Classification", "Role"];
+import { USER_TABLE_HEADINGS } from "./Utils";
 
 export default function UsersTable({
   users,
@@ -15,7 +16,7 @@ export default function UsersTable({
       <table className="w-full min-w-180 border-collapse text-[12px] text-[#1f2937]">
         <thead>
           <tr>
-            {HEADINGS.map((heading) => (
+            {USER_TABLE_HEADINGS.map((heading) => (
               <th
                 key={heading}
                 scope="col"

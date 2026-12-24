@@ -7,15 +7,9 @@ import StatCard from "./StatCard";
 import BookingsCard from "./BookingsCard";
 import Highlights from "./Highlights";
 import { CalendarIcon, UserCheckIcon, ClockIcon, ArrowIcon } from "./Icons";
-import { DAYS, RANGES } from "./Data";
+import { RANGES, EMPTY_STATS, normalizeWeekValues } from "./Utils";
 import { FOCUS_RING } from "./Styles";
 import api, { getErrorMessage } from "../../api/client";
-
-const EMPTY_STATS = {
-  totalReservations: 0,
-  approvedUsers: 0,
-  pendingUsers: 0,
-};
 
 // Admin only. Route and API endpoint are both guarded for admins.
 export default function Overview({ onRangeChange, onReviewPending }) {
@@ -92,8 +86,7 @@ export default function Overview({ onRangeChange, onReviewPending }) {
   };
 
   // Always seven numbers, Monday to Sunday
-  const data = bookings[range] ?? [];
-  const values = DAYS.map((_, i) => data[i] ?? 0);
+  const values = normalizeWeekValues(bookings[range]);
 
   return (
     <div className="flex flex-col gap-4.5">

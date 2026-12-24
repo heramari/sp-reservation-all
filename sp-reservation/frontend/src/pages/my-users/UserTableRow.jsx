@@ -1,16 +1,7 @@
 // UserTableRow.jsx
 import { useState } from "react";
-import { FOCUS_RING, SELECT_ARROW, TD } from "./Styles";
-
-const ROLES = [
-  { value: "user", label: "User" },
-  { value: "faculty", label: "Faculty" },
-  { value: "admin", label: "Admin" },
-];
-
-const OUTLINED_BTN =
-  "inline-flex cursor-pointer items-center justify-center rounded-[8px] border bg-white px-4 py-2 text-[12px] font-semibold transition-colors " +
-  FOCUS_RING;
+import { FOCUS_RING, OUTLINED_BTN, SELECT_ARROW, TD } from "./Styles";
+import { USER_ROLES } from "./Utils";
 
 export default function UserTableRow({
   user,
@@ -37,7 +28,7 @@ export default function UserTableRow({
           onChange={(e) => onChangeRole(user.userId, e.target.value)}
           aria-label={`Role for ${fullName}`}
         >
-          {ROLES.map((r) => (
+          {USER_ROLES.map((r) => (
             <option key={r.value} value={r.value}>
               {r.label}
             </option>

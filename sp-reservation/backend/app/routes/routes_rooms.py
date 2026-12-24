@@ -1,3 +1,5 @@
+# routes_rooms.py
+
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
@@ -56,11 +58,8 @@ NAME_TAKEN = HTTPException(status_code=409, detail="A room with that name alread
 
 
 def _cutoff_utc() -> datetime:
-    now_local = datetime.now(LOCAL_TZ)
-    start_of_today_local = now_local.replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
-    return start_of_today_local.astimezone(timezone.utc)
+    """Returns the exact current UTC time so past bookings earlier today are untouched."""
+    return datetime.now(timezone.utc)
 
 
 def _format_schedule(start_dt: datetime, end_dt: datetime) -> str:
@@ -84,10 +83,10 @@ async def _cancel_room_bookings(
     background_tasks: BackgroundTasks,
     notify_users: bool = True,
 ) -> None:
-    """Deletes active/future bookings for this room and optionally emails affected users."""
+    """Deletes ongoing/future bookings for this room and optionally emails affected users."""
     booking_filter = {
         "roomId": room_id,
-        "endDateTime": {"$gte": _cutoff_utc()},
+        "endDateTime": {"$gt": _cutoff_utc()},
     }
     affected = await bookings.find(booking_filter).to_list(2000) if notify_users else []
     await bookings.delete_many(booking_filter)
@@ -170,7 +169,7 @@ async def update_room(
     if doc is None:
         raise HTTPException(status_code=404, detail="Room not found.")
 
-    # Cancel active/future bookings for this room if placed in Maintenance or Unavailable
+    # Cancel ongoing/future bookings for this room if placed in Maintenance or Unavailable
     new_status = changes.get("status")
     if new_status in {"maintenance", "unavailable"}:
         room_name = doc.get("roomName", "Laboratory Room")
@@ -192,7 +191,7 @@ async def delete_room(
     notifyUsers: bool = Query(default=True),
     _admin: dict = Depends(require_role("admin")),
 ):
-    """Deleting a room cancels active/future bookings for it (past bookings remain)."""
+    """Deleting a room cancels ongoing/future bookings for it (past bookings remain)."""
     object_id = parse_object_id(room_id, "Room")
     doc = await rooms.find_one_and_delete({"_id": object_id})
     if doc is None:

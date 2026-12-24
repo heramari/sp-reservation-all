@@ -4,11 +4,7 @@ import UsersFilterBar from "./UsersFilterBar";
 import UsersTable from "./UsersTable";
 import MyProfile from "../my-profile/MyProfile";
 import api, { getErrorMessage } from "../../api/client";
-
-function getFullName({ firstName = "", middleInitial = "", lastName = "" } = {}) {
-  const mi = middleInitial ? `${middleInitial.charAt(0).toUpperCase()}. ` : "";
-  return `${firstName} ${mi}${lastName}`.trim();
-}
+import { filterUsers, getFullName } from "./Utils";
 
 export default function Users({ onChangeRole, onDeleteUser, onViewUser }) {
   const [users, setUsers] = useState([]);
@@ -40,18 +36,10 @@ export default function Users({ onChangeRole, onDeleteUser, onViewUser }) {
     };
   }, []);
 
-  const visibleUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return users.filter((u) => {
-      if (tab !== "all" && u.role !== tab) return false;
-      if (!q) return true;
-      return [getFullName(u), u.email, u.userClassification]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [users, query, tab]);
+  const visibleUsers = useMemo(
+    () => filterUsers(users, query, tab),
+    [users, query, tab]
+  );
 
   const handleRoleChange = async (userId, role) => {
     setError("");

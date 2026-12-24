@@ -1,3 +1,5 @@
+# routes_equipment.py
+
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
@@ -58,11 +60,8 @@ NAME_TAKEN = HTTPException(status_code=409, detail="Equipment with that name alr
 
 
 def _cutoff_utc() -> datetime:
-    now_local = datetime.now(LOCAL_TZ)
-    start_of_today_local = now_local.replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
-    return start_of_today_local.astimezone(timezone.utc)
+    """Returns the exact current UTC time so past bookings earlier today are untouched."""
+    return datetime.now(timezone.utc)
 
 
 def _format_schedule(start_dt: datetime, end_dt: datetime) -> str:
@@ -86,9 +85,9 @@ async def _remove_equipment_from_bookings(
     background_tasks: BackgroundTasks,
     notify_users: bool = True,
 ) -> None:
-    """Pulls the equipment from active/future bookings and optionally emails affected users."""
+    """Pulls the equipment from ongoing/future bookings and optionally emails affected users."""
     match_filter = {
-        "endDateTime": {"$gte": _cutoff_utc()},
+        "endDateTime": {"$gt": _cutoff_utc()},
         "$or": [
             {"reservedEquipment.equipmentId": equipment_id},
             {"reservedEquipment.equipmentName": equipment_name},
@@ -189,7 +188,7 @@ async def update_equipment(
     if doc is None:
         raise HTTPException(status_code=404, detail="Equipment not found.")
 
-    # Remove this equipment from active/future bookings while keeping room bookings intact
+    # Remove this equipment from ongoing/future bookings while keeping room bookings intact
     new_status = changes.get("status")
     if new_status in {"maintenance", "unavailable"}:
         eq_name = doc.get("equipmentName", "Equipment")
@@ -211,7 +210,7 @@ async def delete_equipment(
     notifyUsers: bool = Query(default=True),
     _admin: dict = Depends(require_role("admin")),
 ):
-    """Deleting equipment removes it from active/future bookings (past bookings remain)."""
+    """Deleting equipment removes it from ongoing/future bookings (past bookings remain)."""
     object_id = parse_object_id(equipment_id, "Equipment")
     doc = await equipment.find_one_and_delete({"_id": object_id})
     if doc is None:

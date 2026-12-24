@@ -1,5 +1,6 @@
+// BookingsCard.jsx
 import BookingsChart from "./BookingsChart";
-import { RANGES } from "./Data";
+import { RANGES } from "./Utils";
 import { CARD, FOCUS_RING } from "./Styles";
 
 // Dropdown arrow for the range select (an inline style because the image is a data URI)

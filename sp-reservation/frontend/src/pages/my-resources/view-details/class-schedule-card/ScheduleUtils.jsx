@@ -1,3 +1,6 @@
+//ScheduleUtils.jsx
+import api, { getErrorMessage } from "../../../../api/client";
+
 export const DAYS = [
   { id: 1, label: "Mon" },
   { id: 2, label: "Tue" },
@@ -87,3 +90,93 @@ export const signature = (blocks) =>
     .map((block) => `${block.day}|${block.start}|${block.end}|${block.name.trim()}`)
     .sort()
     .join(";");
+
+
+// for ClassBlocksList ----
+export const DAY_LABELS = Object.fromEntries(DAYS.map((d) => [d.id, d.label]));
+
+export function countUniqueCourses(blocks = []) {
+  return new Set(
+    blocks.map((b) => b.name.trim().toLowerCase()).filter(Boolean)
+  ).size;
+}
+
+// for ClassScheduleCard ----
+export const SCHEDULE_TABS = (icons) => [
+  { id: "form", label: "Schedule Calendar Form", icon: icons.calendar },
+  { id: "upload", label: "Upload Schedule", icon: icons.upload },
+];
+
+export function hydrateParsedBlocks(parsedBlocks, getNextId) {
+  return parsedBlocks.map((b) => ({
+    id: `ocr-${getNextId()}`,
+    name: b.name || "",
+    day: b.day,
+    start: b.start,
+    end: b.end,
+    isNew: true,
+  }));
+}
+
+// for ScheduleBlockCalendar ----
+export function mapBlocksToEvents(blocks, editingId) {
+  return blocks.map((block) => ({
+    id: block.id,
+    title: block.name,
+    daysOfWeek: [block.day],
+    startTime: toClock(block.start),
+    endTime: toClock(block.end),
+    backgroundColor: block.isNew ? "#00b95c" : "#fff1c2",
+    borderColor: block.isNew ? "#00b95c" : "#f5a800",
+    textColor: block.isNew ? "#ffffff" : "#6b4600",
+    classNames: [block.isNew ? "cs-new" : "cs-saved"],
+    extendedProps: { isEditing: block.id === editingId },
+  }));
+}
+
+export function isSingleDaySelection(selectInfo) {
+  const sameDay = selectInfo.start.getDay() === selectInfo.end.getDay();
+  const endsAtMidnightNextDay =
+    selectInfo.end.getHours() === 0 &&
+    selectInfo.end.getMinutes() === 0 &&
+    selectInfo.end - selectInfo.start <= 24 * 60 * 60 * 1000;
+  return sameDay || endsAtMidnightNextDay;
+}
+
+// for ScheduleConflictModal ----
+export function formatConflictRange(startIso, endIso) {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  const date = start.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const sTime = start.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const eTime = end.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${date} · ${sTime} – ${eTime}`;
+}
+
+// for ScheduleUpload ----
+export async function parseScheduleImage(file) {
+  const form = new FormData();
+  form.append("file", file);
+
+  try {
+    const { data } = await api.post("/class-schedules/parse-image", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data.blocks || [];
+  } catch (err) {
+    throw new Error(
+      getErrorMessage(err, "Could not read a schedule from that image.")
+    );
+  }
+}

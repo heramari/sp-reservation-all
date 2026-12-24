@@ -1,14 +1,18 @@
 // MyProfile.jsx
 import { useEffect, useState } from "react";
-import { PLACEHOLDER_USER } from "./Data";
 import { CARD_SHADOW } from "./Styles";
 import ProfileHeader from "./ProfileHeader";
 import ProfileForm from "./ProfileForm";
 import MyBookings from "./MyBookings";
+import {
+  EMPTY_USER,
+  buildProfilePayload,
+  getPossessiveBookingsTitle,
+} from "./Utils";
 import api, { getErrorMessage } from "../../api/client";
 
 export default function MyProfile({
-  user = PLACEHOLDER_USER,
+  user = EMPTY_USER,
   bookings: initialBookings,
   onUserUpdated,
   readOnly = false,
@@ -70,17 +74,10 @@ export default function MyProfile({
     setSuccess("");
 
     try {
-      const { data: updated } = await api.patch("/auth/profile", {
-        firstName: (form.firstName ?? "").trim(),
-        middleInitial: (form.middleInitial ?? "").trim(),
-        lastName: (form.lastName ?? "").trim(),
-        userClassification: form.userClassification ?? "",
-        studentId: (form.studentId ?? "").trim() || null,
-        degreeProgram: (form.degreeProgram ?? "").trim() || null,
-        major: (form.major ?? "").trim() || null,
-        institution: (form.institution ?? "").trim() || null,
-        adviserName: (form.adviserName ?? "").trim() || null,
-      });
+      const { data: updated } = await api.patch(
+        "/auth/profile",
+        buildProfilePayload(form)
+      );
 
       setSavedUser(updated);
       setForm(updated);
@@ -92,12 +89,6 @@ export default function MyProfile({
       setSaving(false);
     }
   };
-
-  const displayName =
-    savedUser?.firstName?.trim() || savedUser?.lastName?.trim() || "User";
-  const possessiveTitle = displayName.toLowerCase().endsWith("s")
-    ? `${displayName}' Bookings`
-    : `${displayName}'s Bookings`;
 
   return (
     <div>
@@ -152,7 +143,7 @@ export default function MyProfile({
 
       <MyBookings
         bookings={bookings}
-        title={readOnly ? possessiveTitle : "My Bookings"}
+        title={readOnly ? getPossessiveBookingsTitle(savedUser) : "My Bookings"}
         emptyMessage={readOnly ? "No bookings yet." : "You have no bookings yet."}
       />
     </div>

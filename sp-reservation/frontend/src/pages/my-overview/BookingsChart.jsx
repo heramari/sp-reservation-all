@@ -1,5 +1,6 @@
+// BookingsChart.jsx
 import { useId, useState } from "react";
-import { DAYS } from "./Data";
+import { DAYS } from "./Utils";
 
 const CHART = { width: 700, height: 250, padL: 40, padR: 20, top: 46, bottom: 196, labelY: 226 };
 

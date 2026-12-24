@@ -1,7 +1,6 @@
+// ClassBlocksList.jsx
 import { useState } from "react";
-import { DAYS, formatTime } from "./ScheduleUtils";
-
-const DAY_LABELS = Object.fromEntries(DAYS.map((d) => [d.id, d.label]));
+import { DAY_LABELS, countUniqueCourses, formatTime } from "./ScheduleUtils";
 
 export default function ClassBlocksList({
   blocks,
@@ -13,10 +12,7 @@ export default function ClassBlocksList({
 }) {
   const [confirmingClearAll, setConfirmingClearAll] = useState(false);
 
-  const uniqueCourses = new Set(
-    blocks.map((b) => b.name.trim().toLowerCase()).filter(Boolean)
-  ).size;
-
+  const uniqueCourses = countUniqueCourses(blocks);
   const hasBlocks = blocks.length > 0;
   const hasUnnamed = blocks.some((b) => !b.name.trim());
 
@@ -47,7 +43,7 @@ export default function ClassBlocksList({
             <span className="sr-only">Remove</span>
           </div>
 
-          <ul className="m-0 divide-y divide-[#edf1ef] p-0 list-none">
+          <ul className="m-0 list-none divide-y divide-[#edf1ef] p-0">
             {blocks.map((block) => (
               <li
                 key={block.id}

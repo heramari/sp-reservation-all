@@ -1,11 +1,12 @@
+// AddResourceModal.jsx
 import { useEffect, useId, useRef, useState } from "react";
 import { FOCUS_RING, INPUT, SELECT, SELECT_ARROW } from "./view-details/Styles";
-
-const STATUS_OPTIONS = [
-  { value: "available", label: "Available" },
-  { value: "maintenance", label: "Maintenance" },
-  { value: "unavailable", label: "Unavailable" },
-];
+import {
+  STATUS_OPTIONS,
+  buildInitialResourceValues,
+  validateResourceFields,
+  formatResourceValues,
+} from "./Utils";
 
 export default function AddResourceModal({
   isOpen,
@@ -19,15 +20,7 @@ export default function AddResourceModal({
   const formId = useId();
   const fileInputRef = useRef(null);
 
-  const buildInitialState = () => {
-    const initial = { status: "available" };
-    fields.forEach((f) => {
-      initial[f.name] = f.defaultValue ?? "";
-    });
-    return initial;
-  };
-
-  const [values, setValues] = useState(buildInitialState);
+  const [values, setValues] = useState(() => buildInitialResourceValues(fields));
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -35,11 +28,11 @@ export default function AddResourceModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setValues(buildInitialState());
+    setValues(buildInitialResourceValues(fields));
     setImageFile(null);
     setImagePreview("");
     setError("");
-  }, [isOpen]);
+  }, [isOpen, fields]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,28 +63,14 @@ export default function AddResourceModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-
-    for (const field of fields) {
-      const val = String(values[field.name] ?? "").trim();
-      if (field.required && !val) {
-        setError(`${field.label} is required.`);
-        return;
-      }
-      if (field.type === "number" && val !== "" && Number(val) < (field.min ?? 1)) {
-        setError(`${field.label} must be at least ${field.min ?? 1}.`);
-        return;
-      }
+    const validationError = validateResourceFields(fields, values);
+    if (validationError) {
+      setError(validationError);
+      return;
     }
 
-    const formatted = { status: values.status };
-    fields.forEach((field) => {
-      const raw = values[field.name];
-      formatted[field.name] =
-        field.type === "number" ? Number(raw) : String(raw ?? "").trim();
-    });
-
     onSubmit({
-      ...formatted,
+      ...formatResourceValues(fields, values),
       imageFile,
       imageUrl: imagePreview,
     });

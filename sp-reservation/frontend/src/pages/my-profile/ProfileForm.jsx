@@ -1,6 +1,6 @@
 // ProfileForm.jsx
-import { CLASSIFICATIONS } from "./Data";
 import { FOCUS_RING, INPUT, SELECT, SELECT_ARROW } from "./Styles";
+import { CLASSIFICATIONS } from "./Utils";
 
 function Field({ id, label, children }) {
   return (

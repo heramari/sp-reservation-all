@@ -391,7 +391,7 @@ export default function TimeSlotPicker({
             id="time-picker-instructions"
             className="mb-0 mt-1 text-xs text-slate-600"
           >
-            Click or drag across open slots (30-min increments) to pick a time.
+            Click or drag across open slots to pick a time.
           </p>
         </div>
 

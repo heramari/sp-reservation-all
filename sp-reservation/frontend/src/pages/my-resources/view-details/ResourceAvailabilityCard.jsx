@@ -1,30 +1,14 @@
 // ResourceAvailabilityCard.jsx
 import { useMemo, useState } from "react";
 import { CARD, FOCUS_RING } from "./Styles";
-
-const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-
-function startOfDay(date) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function formatTime(date) {
-  return date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function formatShortDate(date) {
-  return date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
+import {
+  WEEKDAYS,
+  startOfDay,
+  formatTime,
+  formatShortDate,
+  buildCalendarDays,
+  getBookingsOnDate,
+} from "./Utils";
 
 export default function ResourceAvailabilityCard({
   title = "Availability Calendar",
@@ -44,22 +28,13 @@ export default function ResourceAvailabilityCard({
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
 
-  const calendarDays = useMemo(() => {
-    const firstDayOfMonth = new Date(year, month, 1);
-    const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    const cells = [];
-    for (let i = 0; i < startOffset; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
-    return cells;
-  }, [year, month]);
-
-  const bookingsOnDate = (date) =>
-    bookings.filter((b) => b.start.toDateString() === date.toDateString());
+  const calendarDays = useMemo(
+    () => buildCalendarDays(year, month),
+    [year, month]
+  );
 
   const selectedDayBookings = useMemo(
-    () => bookingsOnDate(selectedDate).sort((a, b) => a.start - b.start),
+    () => getBookingsOnDate(bookings, selectedDate).sort((a, b) => a.start - b.start),
     [bookings, selectedDate]
   );
 
@@ -119,7 +94,7 @@ export default function ResourceAvailabilityCard({
               const isPast = startOfDay(dateObj) < todayStart;
               const isSelected =
                 dateObj.toDateString() === selectedDate.toDateString();
-              const hasEvents = bookingsOnDate(dateObj).length > 0;
+              const hasEvents = getBookingsOnDate(bookings, dateObj).length > 0;
 
               return (
                 <button

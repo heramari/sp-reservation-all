@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { FOCUS_RING } from "../Styles";
 import { Icon, ICONS } from "./Icon";
-import api, { getErrorMessage } from "../../../../api/client";
+import { parseScheduleImage } from "./ScheduleUtils";
 
 export default function ScheduleUpload({
   roomId,
@@ -42,20 +42,12 @@ export default function ScheduleUpload({
     setUploadError("");
 
     try {
-      const form = new FormData();
-      form.append("file", file);
-
-      const { data } = await api.post("/class-schedules/parse-image", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-
-      onParsedBlocks?.(data.blocks || []);
+      const blocks = await parseScheduleImage(file);
+      onParsedBlocks?.(blocks);
       onUploadScheduleFile?.({ roomId, imageFile: file });
       setFile(null);
     } catch (err) {
-      setUploadError(
-        getErrorMessage(err, "Could not read a schedule from that image.")
-      );
+      setUploadError(err.message);
     } finally {
       setUploading(false);
     }

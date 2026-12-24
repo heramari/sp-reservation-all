@@ -1,15 +1,53 @@
 import { useState } from "react";
 import { SearchIcon } from "./Icons";
 import { CARD, FOCUS_RING } from "./Styles";
+import { getSearchBadgeStyle, normalizeSearchResults } from "./Utils";
 
-function getBadgeStyle(item) {
-  if (item.type === "user") {
-    const role = (item.role || item.meta || "").toLowerCase();
-    if (role === "admin") return "bg-[#e0f2fe] text-[#0369a1]"; // Blue
-    if (role === "faculty") return "bg-[#fef9c3] text-[#854d0e]"; // Yellow
-    return "bg-[#e8f8ef] text-[#0b6b36]"; // Green (user)
-  }
-  return "bg-[#e8f8ef] text-[#0b6b36]";
+function SearchResultsTable({ rows, keyPrefix, columns, actionLabel, onSelectResult }) {
+  if (rows.length === 0) return null;
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-[#e5ede7]">
+      <table className="w-full table-fixed border-collapse text-left text-[13px]">
+        <thead>
+          <tr className="border-b border-[#e5ede7] bg-[#f3f4f6] text-[11px] font-semibold tracking-wide text-[#9ca3af] uppercase">
+            {columns.map((col) => (
+              <th key={col.label} className={`${col.width} px-4 py-2.5`}>
+                {col.label}
+              </th>
+            ))}
+            <th className="w-[15%] px-4 py-2.5 text-right" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#eef3ef] bg-white">
+          {rows.map((item) => (
+            <tr
+              key={`${keyPrefix}-${item.id}`}
+              className="transition-colors hover:bg-[#f9fafb]"
+            >
+              {columns.map((col) => (
+                <td key={col.label} className={`px-4 py-3 ${col.className || "text-[#4b5563]"}`}>
+                  {col.render(item)}
+                </td>
+              ))}
+              <td className="px-4 py-3 text-right">
+                <button
+                  type="button"
+                  onClick={() => onSelectResult?.(item.path, item)}
+                  className={
+                    "cursor-pointer rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:bg-[#f9fafb] " +
+                    FOCUS_RING
+                  }
+                >
+                  {actionLabel}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export default function SearchCard({
@@ -21,15 +59,13 @@ export default function SearchCard({
   onSelectResult,
 }) {
   const [query, setQuery] = useState("");
+  const { userRows, roomRows, equipmentRows, totalCount } = normalizeSearchResults(results);
 
   const handleSearch = (e) => {
     e.preventDefault();
     const q = query.trim();
-    if (q) {
-      onSearch?.(q, "all");
-    } else {
-      onClear?.();
-    }
+    if (q) onSearch?.(q, "all");
+    else onClear?.();
   };
 
   const handleChange = (e) => {
@@ -37,35 +73,6 @@ export default function SearchCard({
     setQuery(val);
     if (!val.trim()) onClear?.();
   };
-
-  const userRows = results
-    ? (results.users || []).map((item) => ({
-        ...item,
-        type: "user",
-        typeLabel: item.role
-          ? item.role.charAt(0).toUpperCase() + item.role.slice(1)
-          : "User",
-        path: "/users",
-      }))
-    : [];
-
-  const roomRows = results
-    ? (results.rooms || []).map((item) => ({
-        ...item,
-        type: "room",
-        path: "/rooms",
-      }))
-    : [];
-
-  const equipmentRows = results
-    ? (results.equipment || []).map((item) => ({
-        ...item,
-        type: "equipment",
-        path: "/equipment",
-      }))
-    : [];
-
-  const totalCount = userRows.length + roomRows.length + equipmentRows.length;
 
   return (
     <section className={`${CARD} p-5`}>
@@ -116,153 +123,50 @@ export default function SearchCard({
             </p>
           )}
 
-          {/* Users Table */}
-          {userRows.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-[#e5ede7]">
-              <table className="w-full table-fixed border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-[#e5ede7] bg-[#f3f4f6] text-[11px] font-semibold tracking-wide text-[#9ca3af] uppercase">
-                    <th className="w-[25%] px-4 py-2.5">Name</th>
-                    <th className="w-[25%] px-4 py-2.5">Email</th>
-                    <th className="w-[20%] px-4 py-2.5">Classification</th>
-                    <th className="w-[15%] px-4 py-2.5">Role</th>
-                    <th className="w-[15%] px-4 py-2.5 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#eef3ef] bg-white">
-                  {userRows.map((item) => (
-                    <tr
-                      key={`user-${item.id}`}
-                      className="transition-colors hover:bg-[#f9fafb]"
-                    >
-                      <td className="px-4 py-3 font-semibold text-[#1f2937]">
-                        {item.title}
-                      </td>
-                      <td className="px-4 py-3 break-all text-[#4b5563]">
-                        {item.subtitle || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-[#4b5563]">
-                        {item.classification || "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getBadgeStyle(
-                            item
-                          )}`}
-                        >
-                          {item.typeLabel}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onSelectResult?.(item.path, item)}
-                          className={
-                            "cursor-pointer rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:bg-[#f9fafb] " +
-                            FOCUS_RING
-                          }
-                        >
-                          View Profile
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <SearchResultsTable
+            rows={userRows}
+            keyPrefix="user"
+            actionLabel="View Profile"
+            onSelectResult={onSelectResult}
+            columns={[
+              { label: "Name", width: "w-[25%]", className: "font-semibold text-[#1f2937]", render: (item) => item.title },
+              { label: "Email", width: "w-[25%]", className: "break-all text-[#4b5563]", render: (item) => item.subtitle || "—" },
+              { label: "Classification", width: "w-[20%]", render: (item) => item.classification || "—" },
+              {
+                label: "Role",
+                width: "w-[15%]",
+                render: (item) => (
+                  <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getSearchBadgeStyle(item)}`}>
+                    {item.typeLabel}
+                  </span>
+                ),
+              },
+            ]}
+          />
 
-          {/* Rooms Table */}
-          {roomRows.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-[#e5ede7]">
-              <table className="w-full table-fixed border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-[#e5ede7] bg-[#f3f4f6] text-[11px] font-semibold tracking-wide text-[#9ca3af] uppercase">
-                    <th className="w-[30%] px-4 py-2.5">Room Name</th>
-                    <th className="w-[30%] px-4 py-2.5">Location</th>
-                    <th className="w-[25%] px-4 py-2.5">Capacity</th>
-                    <th className="w-[15%] px-4 py-2.5 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#eef3ef] bg-white">
-                  {roomRows.map((item) => (
-                    <tr
-                      key={`room-${item.id}`}
-                      className="transition-colors hover:bg-[#f9fafb]"
-                    >
-                      <td className="px-4 py-3 font-semibold text-[#1f2937]">
-                        {item.title}
-                      </td>
-                      <td className="px-4 py-3 text-[#4b5563]">
-                        {item.subtitle || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-[#4b5563]">
-                        {item.capacity ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onSelectResult?.(item.path, item)}
-                          className={
-                            "cursor-pointer rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:bg-[#f9fafb] " +
-                            FOCUS_RING
-                          }
-                        >
-                          View Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <SearchResultsTable
+            rows={roomRows}
+            keyPrefix="room"
+            actionLabel="View Details"
+            onSelectResult={onSelectResult}
+            columns={[
+              { label: "Room Name", width: "w-[30%]", className: "font-semibold text-[#1f2937]", render: (item) => item.title },
+              { label: "Location", width: "w-[30%]", render: (item) => item.subtitle || "—" },
+              { label: "Capacity", width: "w-[25%]", render: (item) => item.capacity ?? "—" },
+            ]}
+          />
 
-          {/* Equipment Table */}
-          {equipmentRows.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-[#e5ede7]">
-              <table className="w-full table-fixed border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-[#e5ede7] bg-[#f3f4f6] text-[11px] font-semibold tracking-wide text-[#9ca3af] uppercase">
-                    <th className="w-[30%] px-4 py-2.5">Equipment Name</th>
-                    <th className="w-[30%] px-4 py-2.5">Location</th>
-                    <th className="w-[25%] px-4 py-2.5">Total Quantity</th>
-                    <th className="w-[15%] px-4 py-2.5 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#eef3ef] bg-white">
-                  {equipmentRows.map((item) => (
-                    <tr
-                      key={`equipment-${item.id}`}
-                      className="transition-colors hover:bg-[#f9fafb]"
-                    >
-                      <td className="px-4 py-3 font-semibold text-[#1f2937]">
-                        {item.title}
-                      </td>
-                      <td className="px-4 py-3 text-[#4b5563]">
-                        {item.subtitle || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-[#4b5563]">
-                        {item.quantity ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onSelectResult?.(item.path, item)}
-                          className={
-                            "cursor-pointer rounded-md border border-[#d1d5db] bg-white px-3.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:bg-[#f9fafb] " +
-                            FOCUS_RING
-                          }
-                        >
-                          View Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <SearchResultsTable
+            rows={equipmentRows}
+            keyPrefix="equipment"
+            actionLabel="View Details"
+            onSelectResult={onSelectResult}
+            columns={[
+              { label: "Equipment Name", width: "w-[30%]", className: "font-semibold text-[#1f2937]", render: (item) => item.title },
+              { label: "Location", width: "w-[30%]", render: (item) => item.subtitle || "—" },
+              { label: "Total Quantity", width: "w-[25%]", render: (item) => item.quantity ?? "—" },
+            ]}
+          />
         </div>
       )}
     </section>

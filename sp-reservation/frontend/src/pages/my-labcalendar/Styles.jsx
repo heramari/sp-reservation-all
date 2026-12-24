@@ -30,7 +30,11 @@ export const CALENDAR_WRAPPER = [
   "[&_.fc_.fc-col-header-cell-cushion]:font-medium",
   "[&_.fc_.fc-col-header-cell-cushion]:text-[#111]",
   "[&_.fc_.fc-col-header-cell-cushion]:no-underline",
-  "[&_.fc_.fc-daygrid-day-frame]:min-h-[74px]",
+
+  //added
+  "[&_.fc_.fc-daygrid-day-frame]:!min-h-[400px]",
+  "lg:[&_.fc_.fc-daygrid-day-frame]:!min-h-[130px]",
+
   "[&_.fc_.fc-daygrid-day-number]:p-[6px_8px]",
   "[&_.fc_.fc-daygrid-day-number]:text-[10px]",
   "[&_.fc_.fc-daygrid-day-number]:font-medium",
@@ -39,6 +43,8 @@ export const CALENDAR_WRAPPER = [
   "[&_.fc_.fc-day-other]:bg-[#efefef]",
   "[&_.fc_.fc-day-other_.fc-daygrid-day-top]:opacity-100",
   "[&_.fc_.fc-day-other_.fc-daygrid-day-number]:text-[#9ca3af]",
+
+  // Event pill layout
   "[&_.fc_.fc-daygrid-event]:m-[1px_3px_0]",
   "[&_.fc_.fc-daygrid-event]:p-[2px_8px]",
   "[&_.fc_.fc-daygrid-event]:border-0",
@@ -47,9 +53,5 @@ export const CALENDAR_WRAPPER = [
   "[&_.fc_.fc-daygrid-event]:font-semibold",
   "[&_.fc_.fc-daygrid-event]:leading-[1.2]",
   "[&_.fc_.fc-daygrid-event]:cursor-pointer",
-  "[&_.fc_.fc-event.event--others]:bg-[#00a651]",
-  "[&_.fc_.fc-event.event--others]:text-white",
-  "[&_.fc_.fc-event.event--mine]:bg-[#fbb024]",
-  "[&_.fc_.fc-event.event--mine]:text-[#3d2a00]",
   "[&_.fc_.fc-event-main]:text-inherit",
 ].join(" ");
